@@ -1,0 +1,27 @@
+% \nv{...}: một ý trong cột Nhiệm vụ, dòng xuống hàng thụt vào thẳng với chữ đầu tiên.
+\providecommand{\nv}[1]{\par\noindent\hangindent=1em\hangafter=1\makebox[1em][l]{--}#1}
+% TODO (B): mỗi người chọn một vai A/B/C rồi điền MSSV, họ tên, mức độ đóng góp
+% vào dòng tương ứng.
+
+\begin{table}[H]
+\centering
+\renewcommand{\tabularxcolumn}[1]{m{#1}}
+\begin{tabularx}{\textwidth}{|c|c|>{\raggedright\arraybackslash}X|>{\centering\arraybackslash}m{1.9cm}|}
+\hline
+\textbf{MSSV} & \textbf{Họ và tên} & \centering\textbf{Nhiệm vụ} & \textbf{Mức độ đóng góp} \\ \hline
+{\color{red}?} & {\color{red}Người A} &
+\nv{Bài 3: định nghĩa \texttt{PTE\_A}, cài đặt system call \texttt{pgaccess} (\texttt{sys\_pgaccess()} và phần đăng ký syscall).}
+\nv{Viết chương trình kiểm thử \texttt{pgaccess} ở user space.}
+& {\color{red}?} \\ \hline
+{\color{red}?} & {\color{red}Người B} &
+\nv{Bài 1: thêm trường \texttt{freemem} vào \texttt{struct sysinfo}, viết hàm đếm số byte trống trong \texttt{kernel/kalloc.c}, bổ sung kịch bản kiểm thử vào \texttt{user/sysinfotest.c}.}
+\nv{Dựng khung báo cáo, viết mục thông tin nhóm, mức độ hoàn thành, danh sách file đã sửa đổi; gộp code và đóng gói bài nộp.}
+& {\color{red}?} \\ \hline
+{\color{red}?} & {\color{red}Người C} &
+\nv{Bài 2: viết \texttt{vmprint()} trong \texttt{kernel/vm.c}; thiết kế cơ chế để người dùng chọn in page table của process khi \texttt{exec} mà không ảnh hưởng \texttt{exec} bình thường.}
+\nv{Giải thích nội dung và bit quyền của từng trang lá trong kết quả \texttt{vmprint}.}
+& {\color{red}?} \\ \hline
+\end{tabularx}
+\end{table}
+
+Mỗi thành viên viết phần báo cáo tương ứng với phần mình cài đặt.

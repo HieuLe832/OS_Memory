@@ -1,0 +1,56 @@
+% KHUNG BÁO CÁO – không cần sửa tệp này.
+% Mỗi \phan / \gop chèn tệp tương ứng trong sections/ nếu tệp đã có,
+% chưa có thì hiện dòng chữ đỏ nhắc tên tệp (xem hướng dẫn đầu main.tex).
+
+\section{Thông tin nhóm và Phân công công việc}
+\phan{01-phancong}{B}
+
+\section{Mức độ hoàn thành}
+\phan{02-hoanthanh}{B}
+
+\section{Bổ sung bộ nhớ trống vào system call \texttt{sysinfo}}
+\phan{3-freemem}{B}
+
+\section{In page table}
+
+\subsection{Cài đặt \texttt{vmprint()}}
+\phan{41-vmprint}{C}
+
+\subsection{Cơ chế in page table khi \texttt{exec} theo yêu cầu người dùng}
+\phan{42-exec-print}{C}
+
+\subsection{Giải thích các trang lá trong kết quả \texttt{vmprint}}
+\phan{43-leaf-pages}{C}
+
+\section{Phát hiện các trang đã được truy cập}
+
+\subsection{Cài đặt system call \texttt{pgaccess}}
+\phan{51-pgaccess}{A}
+
+\subsection{Bit truy cập \texttt{PTE\_A}: khi nào được bật và xóa}
+\phan{52-pte-a}{A}
+
+\section{Danh sách các file đã sửa đổi}
+\phan{6-files}{B}
+
+\section{Lựa chọn thiết kế và giả định}
+\gop{itemize}{7-thietke}
+
+\section{Kết quả kiểm thử}
+
+\subsection{\texttt{sysinfo} với \texttt{freemem}}
+\phan{81-kiemthu-sysinfo}{B}
+
+\subsection{\texttt{vmprint}}
+\phan{82-kiemthu-vmprint}{C}
+
+\subsection{\texttt{pgaccess}}
+\phan{83-kiemthu-pgaccess}{A}
+
+\section{Khó khăn và các cách đã thử}
+\gop{dsso}{9-khokhan}
+
+\section{Những khái niệm chưa hiểu rõ}
+\gop{dsso}{10-chuahieu}
+
+\nocite{*}
