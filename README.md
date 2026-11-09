@@ -1,6 +1,18 @@
 # Báo cáo Đồ án 2 – Memory
 
-Nhánh `latex` chỉ chứa báo cáo. Code nằm ở nhánh `pgtbl`.
+Nhánh `latex` chứa báo cáo và hướng dẫn làm bài. Code nằm ở nhánh `pgtbl`.
+
+## Hướng dẫn làm bài (khuyến khích làm theo)
+
+Thư mục [`huong-dan/`](huong-dan/) hướng dẫn từng bước cho từng vai: code, cách test, nội dung cần viết vào báo cáo, và câu hỏi ôn vấn đáp kèm đáp án. Code trong hướng dẫn đã được chạy thử và pass hết các test.
+
+1. [`00-chung.md`](huong-dan/00-chung.md): cả nhóm đọc trước (môi trường, git, kiến thức nền về page table, các lệnh test)
+2. [`A-pgaccess.md`](huong-dan/A-pgaccess.md): vai A, bài 3
+3. [`B-freemem.md`](huong-dan/B-freemem.md): vai B, bài 1, gộp code và nộp bài
+4. [`C-vmprint.md`](huong-dan/C-vmprint.md): vai C, bài 2
+5. [`code/loi-giai-lab2.patch`](huong-dan/code/loi-giai-lab2.patch): lời giải đầy đủ để đối chiếu sau khi tự làm
+
+Vấn đáp chấm mức độ hiểu bài của từng người, nên ngoài bài của mình, mỗi người cũng phải trả lời được các câu cơ bản của hai bài còn lại.
 
 ## Phân công
 

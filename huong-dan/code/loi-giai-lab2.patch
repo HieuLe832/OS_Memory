@@ -1,0 +1,715 @@
+diff --git a/Makefile b/Makefile
+index 2f63c44..acba8a6 100644
+--- a/Makefile
++++ b/Makefile
+@@ -247,7 +247,9 @@ endif
+ 
+ ifeq ($(LAB),pgtbl)
+ UPROGS += \
+-	$U/_pgtbltest
++	$U/_pgtbltest\
++	$U/_pgprint\
++	$U/_pgaccesstest
+ endif
+ 
+ ifeq ($(LAB),lock)
+diff --git a/kernel/defs.h b/kernel/defs.h
+index f0fd9f1..91977dd 100644
+--- a/kernel/defs.h
++++ b/kernel/defs.h
+@@ -69,6 +69,7 @@ void            ramdiskrw(struct buf*);
+ void*           kalloc(void);
+ void            kfree(void *);
+ void            kinit(void);
++uint64          kfreemem(void);
+ 
+ // log.c
+ void            initlog(int, struct superblock*);
+diff --git a/kernel/exec.c b/kernel/exec.c
+index 6d7c452..7f65048 100644
+--- a/kernel/exec.c
++++ b/kernel/exec.c
+@@ -128,6 +128,15 @@ exec(char *path, char **argv)
+   p->trapframe->sp = sp; // initial stack pointer
+   proc_freepagetable(oldpagetable, oldsz);
+ 
++#ifdef LAB_PGTBL
++  // Print only when the program asked for it with pgprint(1).
++  // The flag is one-shot: later execs run without printing.
++  if(p->printpgtbl){
++    p->printpgtbl = 0;
++    vmprint(p->pagetable);
++  }
++#endif
++
+   return argc; // this ends up in a0, the first argument to main(argc, argv)
+ 
+  bad:
+diff --git a/kernel/kalloc.c b/kernel/kalloc.c
+index 0699e7e..98c0335 100644
+--- a/kernel/kalloc.c
++++ b/kernel/kalloc.c
+@@ -80,3 +80,19 @@ kalloc(void)
+     memset((char*)r, 5, PGSIZE); // fill with junk
+   return (void*)r;
+ }
++
++// Return the number of bytes of free physical memory:
++// one PGSIZE for every page on the free list.
++uint64
++kfreemem(void)
++{
++  struct run *r;
++  uint64 n = 0;
++
++  acquire(&kmem.lock);
++  for(r = kmem.freelist; r; r = r->next)
++    n += PGSIZE;
++  release(&kmem.lock);
++
++  return n;
++}
+diff --git a/kernel/proc.c b/kernel/proc.c
+index e273062..5fcbb60 100644
+--- a/kernel/proc.c
++++ b/kernel/proc.c
+@@ -170,6 +170,7 @@ freeproc(struct proc *p)
+   p->chan = 0;
+   p->killed = 0;
+   p->xstate = 0;
++  p->printpgtbl = 0;
+   p->state = UNUSED;
+ }
+ 
+diff --git a/kernel/proc.h b/kernel/proc.h
+index ae01219..63a0e64 100644
+--- a/kernel/proc.h
++++ b/kernel/proc.h
+@@ -92,6 +92,7 @@ struct proc {
+   int xstate;                  // Exit status to be returned to parent's wait
+   int pid;                     // Process ID
+   int nsched;                  // Number of times chosen by scheduler
++  int printpgtbl;              // If non-zero, next exec() prints the new page table
+ 
+   // wait_lock must be held when using this:
+   struct proc *parent;         // Parent process
+diff --git a/kernel/riscv.h b/kernel/riscv.h
+index 6cfff1e..751952a 100644
+--- a/kernel/riscv.h
++++ b/kernel/riscv.h
+@@ -375,6 +375,7 @@ typedef uint64 *pagetable_t; // 512 PTEs
+ #define PTE_W (1L << 2)
+ #define PTE_X (1L << 3)
+ #define PTE_U (1L << 4) // user can access
++#define PTE_A (1L << 6) // accessed: set by hardware on every read, write or fetch
+ 
+ 
+ 
+diff --git a/kernel/syscall.c b/kernel/syscall.c
+index d8a932b..76a1911 100644
+--- a/kernel/syscall.c
++++ b/kernel/syscall.c
+@@ -112,6 +112,8 @@ extern uint64 sys_recv(void);
+ #ifdef LAB_PGTBL
+ extern uint64 sys_pgpte(void);
+ extern uint64 sys_kpgtbl(void);
++extern uint64 sys_pgaccess(void);
++extern uint64 sys_pgprint(void);
+ #endif
+ 
+ // An array mapping syscall numbers from syscall.h
+@@ -147,6 +149,8 @@ static uint64 (*syscalls[])(void) = {
+ #ifdef LAB_PGTBL
+ [SYS_pgpte] sys_pgpte,
+ [SYS_kpgtbl] sys_kpgtbl,
++[SYS_pgaccess] sys_pgaccess,
++[SYS_pgprint] sys_pgprint,
+ #endif
+ [SYS_sysinfo] sys_sysinfo,
+ };
+diff --git a/kernel/syscall.h b/kernel/syscall.h
+index a122272..d34330a 100644
+--- a/kernel/syscall.h
++++ b/kernel/syscall.h
+@@ -35,3 +35,5 @@
+ #define SYS_recv      32
+ #define SYS_pgpte     33
+ #define SYS_kpgtbl    34
++#define SYS_pgaccess  35
++#define SYS_pgprint   36
+diff --git a/kernel/sysinfo.h b/kernel/sysinfo.h
+index 5b7fcae..a835730 100644
+--- a/kernel/sysinfo.h
++++ b/kernel/sysinfo.h
+@@ -24,6 +24,7 @@ struct sysinfo_proc {
+ };
+ 
+ struct sysinfo {
++  uint64 freemem;   // bytes of free physical memory
+   int nfile;
+   struct sysinfo_file files[NFILE];
+   int nproc;
+diff --git a/kernel/sysproc.c b/kernel/sysproc.c
+index 1b68af6..d426739 100644
+--- a/kernel/sysproc.c
++++ b/kernel/sysproc.c
+@@ -102,6 +102,82 @@ sys_kpgtbl(void)
+ }
+ #endif
+ 
++#ifdef LAB_PGTBL
++// pgprint(on): ask the next exec() of this process to print its page table.
++int
++sys_pgprint(void)
++{
++  int on;
++
++  argint(0, &on);
++  myproc()->printpgtbl = (on != 0);
++  return 0;
++}
++#endif
++
++#ifdef LAB_PGTBL
++#define PGACCESS_MAX 64   // at most 64 pages, so the bitmask fits in a uint64
++
++// PTE of a user page at va, or 0 if va is unmapped or kernel-only
++// (stack guard page, trapframe, trampoline).
++static pte_t*
++userpte(pagetable_t pagetable, uint64 va)
++{
++  pte_t *pte = walk(pagetable, va, 0);
++
++  if(pte == 0 || (*pte & PTE_V) == 0 || (*pte & PTE_U) == 0)
++    return 0;
++  return pte;
++}
++
++// pgaccess(base, len, mask): report which of the len pages starting at base
++// were accessed since the last call. Bit i of the bitmask is page i.
++// Returns 0, or -1 on bad arguments.
++int
++sys_pgaccess(void)
++{
++  uint64 base, umask;
++  int len;
++  uint64 mask = 0;
++  pte_t *pte;
++  struct proc *p = myproc();
++
++  argaddr(0, &base);
++  argint(1, &len);
++  argaddr(2, &umask);
++
++  if(len <= 0 || len > PGACCESS_MAX)
++    return -1;
++  base = PGROUNDDOWN(base);
++  // walk() panics on va >= MAXVA, so every page must be below it.
++  if(base >= MAXVA || len > (MAXVA - base) / PGSIZE)
++    return -1;
++
++  // Pass 1: read the access bits.
++  for(int i = 0; i < len; i++){
++    pte = userpte(p->pagetable, base + (uint64)i * PGSIZE);
++    if(pte && (*pte & PTE_A))
++      mask |= 1L << i;
++  }
++
++  // Copy only the bytes that hold len bits: ceil(len / 8).
++  // On failure nothing has been cleared yet, so no access is lost.
++  if(copyout(p->pagetable, umask, (char *)&mask, (len + 7) / 8) < 0)
++    return -1;
++
++  // Pass 2: clear the bits just reported, so the next call only sees
++  // new accesses. The TLB is flushed by userret (trampoline.S) before
++  // returning to user space, so the hardware will set PTE_A again.
++  for(int i = 0; i < len; i++){
++    if(mask & (1L << i)){
++      pte = userpte(p->pagetable, base + (uint64)i * PGSIZE);
++      *pte &= ~PTE_A;
++    }
++  }
++  return 0;
++}
++#endif
++
+ 
+ uint64
+ sys_kill(void)
+@@ -149,5 +225,9 @@ sys_sysinfo(void)
+   if(copyout(p->pagetable, addr + __builtin_offsetof(struct sysinfo, nproc), (char *)&nproc, sizeof(nproc)) < 0)
+     return -1;
+ 
++  uint64 freemem = kfreemem();
++  if(copyout(p->pagetable, addr + __builtin_offsetof(struct sysinfo, freemem), (char *)&freemem, sizeof(freemem)) < 0)
++    return -1;
++
+   return 0;
+ }
+diff --git a/kernel/vm.c b/kernel/vm.c
+index 7f388fe..22ff3bc 100644
+--- a/kernel/vm.c
++++ b/kernel/vm.c
+@@ -488,9 +488,28 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
+ 
+ 
+ #ifdef LAB_PGTBL
++// Print the valid PTEs of one page-table page, then recurse into
++// the page-table pages they point to. depth is 1 for the top level.
++static void
++vmprintwalk(pagetable_t pagetable, int depth)
++{
++  for(int i = 0; i < 512; i++){
++    pte_t pte = pagetable[i];
++    if((pte & PTE_V) == 0)
++      continue;
++    for(int j = 0; j < depth; j++)
++      printf(" ..");
++    printf("%d: pte %p pa %p\n", i, (void *)pte, (void *)PTE2PA(pte));
++    // R, W and X all zero: this PTE points to a lower-level page table.
++    if((pte & (PTE_R|PTE_W|PTE_X)) == 0)
++      vmprintwalk((pagetable_t)PTE2PA(pte), depth + 1);
++  }
++}
++
+ void
+ vmprint(pagetable_t pagetable) {
+-  // your code here
++  printf("page table %p\n", pagetable);
++  vmprintwalk(pagetable, 1);
+ }
+ #endif
+ 
+diff --git a/user/pgaccesstest.c b/user/pgaccesstest.c
+new file mode 100644
+index 0000000..5eee23b
+--- /dev/null
++++ b/user/pgaccesstest.c
+@@ -0,0 +1,287 @@
++#include "kernel/param.h"
++#include "kernel/types.h"
++#include "kernel/riscv.h"
++#include "kernel/memlayout.h"
++#include "user/user.h"
++
++// Tests for pgaccess(base, len, mask).
++// usage: pgaccesstest          run all tests
++//        pgaccesstest 2 5      run only tests 2 and 5
++
++int npass, nfail;
++
++void
++check(int ok, char *msg)
++{
++  if(ok)
++    npass++;
++  else
++    nfail++;
++  printf(ok ? "  [PASS] %s\n" : "  [FAIL] %s\n", msg);
++}
++
++// Check that a bitmask has the expected value and print both in hex.
++void
++checkmask(char *msg, uint64 got, uint64 want)
++{
++  check(got == want, msg);
++  if(got != want)
++    printf("         got 0x%lx, expected 0x%lx\n", got, want);
++}
++
++// pgaccess that must succeed; returns the bitmask.
++uint64
++access(void *base, int len)
++{
++  uint64 mask = 0;
++
++  if(pgaccess(base, len, &mask) < 0){
++    printf("  [FAIL] pgaccess(%p, %d) returned -1\n", base, len);
++    nfail++;
++  }
++  return mask;
++}
++
++// n new page-aligned pages from sbrk. They are zero-filled by the kernel.
++char*
++newpages(int n)
++{
++  char *top = sbrk(0);
++
++  sbrk(PGROUNDUP((uint64)top) - (uint64)top);
++  return sbrk(n * PGSIZE);
++}
++
++void
++test_fresh(void)
++{
++  char *buf = newpages(8);
++
++  // uvmalloc() zeroes new pages through their physical address,
++  // so the user PTEs have never been used: PTE_A is still 0.
++  checkmask("new sbrk pages are not accessed yet", access(buf, 8), 0);
++}
++
++// Same scenario as pgaccess_test() of the MIT lab: buffer from malloc,
++// so it is not page-aligned.
++void
++test_basic(void)
++{
++  char *buf = malloc(32 * PGSIZE);
++
++  access(buf, 32);   // clear what malloc touched
++  buf[PGSIZE * 1] += 1;
++  buf[PGSIZE * 2] += 1;
++  buf[PGSIZE * 30] += 1;
++  checkmask("write to pages 1, 2, 30 -> bits 1, 2, 30", access(buf, 32),
++            (1L << 1) | (1L << 2) | (1L << 30));
++  checkmask("second call: bits were cleared", access(buf, 32), 0);
++  free(buf);
++}
++
++void
++test_read_write(void)
++{
++  char *buf = newpages(4);
++  volatile char c;
++
++  access(buf, 4);
++  c = buf[PGSIZE * 1];        // read only
++  (void)c;
++  buf[PGSIZE * 3] = 1;        // write only
++  checkmask("a read sets the bit as well as a write", access(buf, 4),
++            (1L << 1) | (1L << 3));
++}
++
++void
++test_boundary(void)
++{
++  char *buf = newpages(4);
++
++  access(buf, 4);
++  buf[2 * PGSIZE - 1] = 1;    // last byte of page 1
++  buf[2 * PGSIZE] = 1;        // first byte of page 2
++  checkmask("last byte of page 1 and first byte of page 2", access(buf, 4),
++            (1L << 1) | (1L << 2));
++}
++
++void
++test_64(void)
++{
++  char *buf = newpages(64);
++
++  access(buf, 64);
++  buf[0] = 1;
++  buf[63 * PGSIZE] = 1;
++  checkmask("64 pages: bits 0 and 63", access(buf, 64), 1L | (1L << 63));
++}
++
++void
++test_mask_size(void)
++{
++  char *buf = newpages(9);
++  unsigned char m[4];
++
++  access(buf, 9);
++  buf[0] = 1;
++  buf[8 * PGSIZE] = 1;
++  m[0] = m[1] = m[2] = m[3] = 0xAA;
++  check(pgaccess(buf, 9, m) == 0, "pgaccess(len 9) succeeds");
++  check(m[0] == 0x01 && m[1] == 0x01, "len 9 -> 2 bytes: bit 0 in byte 0, bit 8 in byte 1");
++  check(m[2] == 0xAA && m[3] == 0xAA, "bytes after ceil(9 / 8) = 2 are untouched");
++}
++
++void
++test_unaligned(void)
++{
++  char *buf = newpages(3);
++
++  access(buf, 3);
++  buf[1] = 1;
++  // base = buf + 100 is rounded down to buf, so page 0 is bit 0.
++  checkmask("base not page-aligned is rounded down", access(buf + 100, 3), 1L);
++}
++
++void
++test_unmapped(void)
++{
++  char *buf = newpages(2);
++
++  access(buf, 2);
++  buf[PGSIZE] = 1;
++  // Pages 2..5 are above the heap end: not mapped.
++  checkmask("unmapped pages above the heap read as 0", access(buf, 6), 1L << 1);
++}
++
++void
++test_kernel_only(void)
++{
++  char c;
++  uint64 guard = PGROUNDDOWN((uint64)&c) - PGSIZE;
++
++  checkmask("stack guard page (no PTE_U) reads as 0", access((void *)guard, 1), 0);
++  checkmask("trapframe and trampoline (no PTE_U) read as 0",
++            access((void *)TRAPFRAME, 2), 0);
++}
++
++void
++test_text_stack(void)
++{
++  volatile char c;
++
++  access((void *)test_text_stack, 1);
++  // Returning from pgaccess fetches instructions from this page again.
++  checkmask("code page that is running is accessed again at once",
++            access((void *)test_text_stack, 1), 1);
++  access((void *)&c, 1);
++  c = 1;
++  checkmask("stack page after a write to a local variable",
++            access((void *)&c, 1), 1);
++}
++
++void
++test_badargs(void)
++{
++  char *buf = newpages(2);
++  uint64 mask;
++
++  check(pgaccess(buf, 0, &mask) == -1, "len 0 -> -1");
++  check(pgaccess(buf, -1, &mask) == -1, "len -1 -> -1");
++  check(pgaccess(buf, 65, &mask) == -1, "len 65 (over the limit of 64) -> -1");
++  check(pgaccess((void *)MAXVA, 1, &mask) == -1, "base = MAXVA -> -1");
++  check(pgaccess((void *)(MAXVA - PGSIZE), 2, &mask) == -1, "range runs past MAXVA -> -1");
++  check(pgaccess(buf, 2, 0) == -1, "mask = 0 (read-only text page) -> -1");
++  check(pgaccess(buf, 2, (void *)0xeaeb0b5b00002f5eULL) == -1, "mask above MAXVA -> -1");
++
++  access(buf, 2);
++  buf[0] = 1;
++  check(pgaccess(buf, 2, (void *)TRAPFRAME) == -1, "mask in the trapframe -> -1");
++  checkmask("a failed call does not clear the bits", access(buf, 2), 1L);
++}
++
++void
++test_fork(void)
++{
++  char *buf = newpages(4);
++  int pid, status;
++
++  access(buf, 4);
++  pid = fork();
++  if(pid == 0){
++    buf[3 * PGSIZE] = 1;
++    exit(access(buf, 4) == (1L << 3) ? 0 : 1);
++  }
++  wait(&status);
++  check(status == 0, "child sees its own access to page 3");
++  checkmask("parent: child's access is in the child's page table only", access(buf, 4), 0);
++}
++
++void
++test_syscall_write(void)
++{
++  char *buf = newpages(2);
++  int p[2];
++
++  pipe(p);
++  write(p[1], "x", 1);
++  access(buf, 2);
++  read(p[0], buf + PGSIZE, 1);   // kernel writes page 1 with copyout()
++  close(p[0]);
++  close(p[1]);
++  // Not a PASS/FAIL check: copyout() writes through the physical address
++  // (kernel page table), so the user PTE_A of page 1 is not set.
++  printf("  [INFO] page written by read() via copyout: mask = 0x%lx\n", access(buf, 2));
++}
++
++struct test {
++  void (*fn)(void);
++  char *name;
++} tests[] = {
++  { test_fresh,         "new pages" },
++  { test_basic,         "MIT pgaccess_test: malloc buffer, pages 1, 2, 30" },
++  { test_read_write,    "read and write" },
++  { test_boundary,      "page boundary" },
++  { test_64,            "64 pages" },
++  { test_mask_size,     "bytes written to mask" },
++  { test_unaligned,     "base not page-aligned" },
++  { test_unmapped,      "unmapped pages" },
++  { test_kernel_only,   "pages without PTE_U" },
++  { test_text_stack,    "code and stack pages" },
++  { test_badargs,       "bad arguments" },
++  { test_fork,          "fork" },
++  { test_syscall_write, "write by the kernel (information only)" },
++};
++#define NTEST ((int)(sizeof(tests) / sizeof(tests[0])))
++
++void
++runtest(int t)
++{
++  printf("== test %d: %s ==\n", t, tests[t-1].name);
++  tests[t-1].fn();
++}
++
++int
++main(int argc, char *argv[])
++{
++  printf("pgaccesstest: start\n");
++  if(argc < 2){
++    for(int t = 1; t <= NTEST; t++)
++      runtest(t);
++  } else {
++    for(int i = 1; i < argc; i++){
++      int t = atoi(argv[i]);
++      if(t < 1 || t > NTEST){
++        printf("pgaccesstest: no test %s (1..%d)\n", argv[i], NTEST);
++        continue;
++      }
++      runtest(t);
++    }
++  }
++  printf("pgaccesstest: %d passed, %d failed\n", npass, nfail);
++  if(nfail > 0){
++    printf("pgaccesstest: FAIL\n");
++    exit(1);
++  }
++  printf("pgaccesstest: OK\n");
++  exit(0);
++}
+diff --git a/user/pgprint.c b/user/pgprint.c
+new file mode 100644
+index 0000000..b9f6fe1
+--- /dev/null
++++ b/user/pgprint.c
+@@ -0,0 +1,18 @@
++#include "kernel/types.h"
++#include "user/user.h"
++
++// usage: pgprint program [args...]
++// Runs program like the shell does, but the kernel prints the page table
++// of program at the end of exec(). Without pgprint, exec prints nothing.
++int
++main(int argc, char *argv[])
++{
++  if(argc < 2){
++    fprintf(2, "usage: pgprint program [args...]\n");
++    exit(1);
++  }
++  pgprint(1);
++  exec(argv[1], &argv[1]);
++  fprintf(2, "pgprint: exec %s failed\n", argv[1]);
++  exit(1);
++}
+diff --git a/user/sysinfotest.c b/user/sysinfotest.c
+index c4b2780..7318112 100644
+--- a/user/sysinfotest.c
++++ b/user/sysinfotest.c
+@@ -996,6 +996,79 @@ test_badptr(void)
+   checki("sysinfo(&global) still works afterwards", sysinfo(&after), 0);
+ }
+ 
++// Pages of memory used between two snapshots: positive if free memory went down.
++int
++usedpages(struct sysinfo *b, struct sysinfo *a)
++{
++  return (int)(((long)b->freemem - (long)a->freemem) / PGSIZE);
++}
++
++void
++test_freemem(void)
++{
++  int p[2], pid, status;
++  uint64 sz;
++
++  snap(&before);
++  printf("  freemem = %ld bytes (%ld pages)\n", before.freemem, before.freemem / PGSIZE);
++  check(before.freemem > 0, "freemem > 0");
++  checki("freemem % PGSIZE (counted in whole pages)", (int)(before.freemem % PGSIZE), 0);
++  check(before.freemem <= PHYSTOP - KERNBASE, "freemem <= PHYSTOP - KERNBASE (128MB of RAM)");
++
++  // sbrk(n * PGSIZE) maps exactly n new pages, as long as the heap stays
++  // inside the 2MB covered by its last-level page-table page (it does here).
++  snap(&before);
++  sbrk(PGSIZE);
++  snap(&after);
++  checki("pages used by sbrk(PGSIZE)", usedpages(&before, &after), 1);
++  sbrk(-PGSIZE);
++  snap(&after);
++  checki("pages used after sbrk(-PGSIZE)", usedpages(&before, &after), 0);
++
++  sbrk(10 * PGSIZE);
++  snap(&after);
++  checki("pages used by sbrk(10 * PGSIZE)", usedpages(&before, &after), 10);
++  sbrk(-10 * PGSIZE);
++  snap(&after);
++  checki("pages used after sbrk(-10 * PGSIZE)", usedpages(&before, &after), 0);
++
++  snap(&after);
++  checki("sysinfo() itself allocates nothing", usedpages(&before, &after), 0);
++
++  // fork copies every page of the parent, plus a trapframe and page-table pages.
++  sz = (uint64)sbrk(0);
++  pipe(p);
++  snap(&before);
++  pid = fork_waiter(p[0]);
++  snap(&after);
++  check(usedpages(&before, &after) >= (int)(PGROUNDUP(sz) / PGSIZE) + 1,
++        "fork uses at least the parent's pages + 1 trapframe");
++  printf("  fork used %d pages for a parent of %d pages\n",
++         usedpages(&before, &after), (int)(PGROUNDUP(sz) / PGSIZE));
++  write(p[1], "x", 1);
++  wait(0);
++  snap(&after);
++  checki("pages used after the child exits", usedpages(&before, &after), 0);
++  close(p[0]);
++  close(p[1]);   // frees the pipe's page, so take a new snapshot below
++
++  // A child takes every free page with sbrk until it fails.
++  snap(&before);
++  pid = xfork();
++  if(pid == 0){
++    while(sbrk(PGSIZE) != (char *)-1)
++      ;
++    snap(&after);
++    // sbrk fails when kalloc() finds the free list empty. If that was the
++    // page-table page, uvmalloc() frees the data page it just got: 1 page left.
++    exit(after.freemem == 0 || after.freemem == PGSIZE ? 0 : 1);
++  }
++  wait(&status);
++  checki("child that used up memory sees freemem 0 (or 1 page)", status, 0);
++  snap(&after);
++  checki("pages used after that child exits", usedpages(&before, &after), 0);
++}
++
+ struct test {
+   void (*fn)(void);
+   char *name;
+@@ -1017,6 +1090,7 @@ struct test {
+   { test_nfile,      "system-wide limit NFILE" },
+   { test_nproc,      "process table full (NPROC)" },
+   { test_badptr,     "bad user pointers" },
++  { test_freemem,    "freemem: sbrk, fork, out of memory" },
+ };
+ #define NTEST ((int)(sizeof(tests) / sizeof(tests[0])))
+ 
+diff --git a/user/user.h b/user/user.h
+index 582a2ba..1eeaf08 100644
+--- a/user/user.h
++++ b/user/user.h
+@@ -36,6 +36,8 @@ int recv(uint32, uint32*, uint32*, char *, uint32);
+ int ugetpid(void);
+ uint64 pgpte(void*);
+ void kpgtbl(void);
++int pgaccess(void *base, int len, void *mask);
++int pgprint(int on);
+ #endif
+ struct sysinfo;
+ int sysinfo(struct sysinfo *);
+diff --git a/user/usys.pl b/user/usys.pl
+index 238d8ec..1423a1a 100755
+--- a/user/usys.pl
++++ b/user/usys.pl
+@@ -42,4 +42,6 @@ entry("send");
+ entry("recv");
+ entry("pgpte");
+ entry("kpgtbl");
++entry("pgaccess");
++entry("pgprint");
+ entry("sysinfo");
