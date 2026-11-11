@@ -102,6 +102,19 @@ sys_kpgtbl(void)
 }
 #endif
 
+#ifdef LAB_PGTBL
+// pgprint(on): ask the next exec() of this process to print its page table.
+int
+sys_pgprint(void)
+{
+  int on;
+
+  argint(0, &on);
+  myproc()->printpgtbl = (on != 0);
+  return 0;
+}
+#endif
+
 
 uint64
 sys_kill(void)

@@ -92,6 +92,7 @@ struct proc {
   int xstate;                  // Exit status to be returned to parent's wait
   int pid;                     // Process ID
   int nsched;                  // Number of times chosen by scheduler
+  int printpgtbl;              // If non-zero, next exec() prints the new page table
 
   // wait_lock must be held when using this:
   struct proc *parent;         // Parent process

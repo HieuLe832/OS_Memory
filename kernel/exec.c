@@ -128,6 +128,15 @@ exec(char *path, char **argv)
   p->trapframe->sp = sp; // initial stack pointer
   proc_freepagetable(oldpagetable, oldsz);
 
+#ifdef LAB_PGTBL
+  // Print only when the program asked for it with pgprint(1).
+  // The flag is one-shot: later execs run without printing.
+  if(p->printpgtbl){
+    p->printpgtbl = 0;
+    vmprint(p->pagetable);
+  }
+#endif
+
   return argc; // this ends up in a0, the first argument to main(argc, argv)
 
  bad:
