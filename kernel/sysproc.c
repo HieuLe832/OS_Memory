@@ -149,5 +149,9 @@ sys_sysinfo(void)
   if(copyout(p->pagetable, addr + __builtin_offsetof(struct sysinfo, nproc), (char *)&nproc, sizeof(nproc)) < 0)
     return -1;
 
+  uint64 freemem = kfreemem();
+  if(copyout(p->pagetable, addr + __builtin_offsetof(struct sysinfo, freemem), (char *)&freemem, sizeof(freemem)) < 0)
+    return -1;
+
   return 0;
 }

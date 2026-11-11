@@ -24,6 +24,7 @@ struct sysinfo_proc {
 };
 
 struct sysinfo {
+  uint64 freemem;   // bytes of free physical memory
   int nfile;
   struct sysinfo_file files[NFILE];
   int nproc;

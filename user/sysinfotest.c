@@ -996,6 +996,79 @@ test_badptr(void)
   checki("sysinfo(&global) still works afterwards", sysinfo(&after), 0);
 }
 
+// Pages of memory used between two snapshots: positive if free memory went down.
+int
+usedpages(struct sysinfo *b, struct sysinfo *a)
+{
+  return (int)(((long)b->freemem - (long)a->freemem) / PGSIZE);
+}
+
+void
+test_freemem(void)
+{
+  int p[2], pid, status;
+  uint64 sz;
+
+  snap(&before);
+  printf("  freemem = %ld bytes (%ld pages)\n", before.freemem, before.freemem / PGSIZE);
+  check(before.freemem > 0, "freemem > 0");
+  checki("freemem % PGSIZE (counted in whole pages)", (int)(before.freemem % PGSIZE), 0);
+  check(before.freemem <= PHYSTOP - KERNBASE, "freemem <= PHYSTOP - KERNBASE (128MB of RAM)");
+
+  // sbrk(n * PGSIZE) maps exactly n new pages, as long as the heap stays
+  // inside the 2MB covered by its last-level page-table page (it does here).
+  snap(&before);
+  sbrk(PGSIZE);
+  snap(&after);
+  checki("pages used by sbrk(PGSIZE)", usedpages(&before, &after), 1);
+  sbrk(-PGSIZE);
+  snap(&after);
+  checki("pages used after sbrk(-PGSIZE)", usedpages(&before, &after), 0);
+
+  sbrk(10 * PGSIZE);
+  snap(&after);
+  checki("pages used by sbrk(10 * PGSIZE)", usedpages(&before, &after), 10);
+  sbrk(-10 * PGSIZE);
+  snap(&after);
+  checki("pages used after sbrk(-10 * PGSIZE)", usedpages(&before, &after), 0);
+
+  snap(&after);
+  checki("sysinfo() itself allocates nothing", usedpages(&before, &after), 0);
+
+  // fork copies every page of the parent, plus a trapframe and page-table pages.
+  sz = (uint64)sbrk(0);
+  pipe(p);
+  snap(&before);
+  pid = fork_waiter(p[0]);
+  snap(&after);
+  check(usedpages(&before, &after) >= (int)(PGROUNDUP(sz) / PGSIZE) + 1,
+        "fork uses at least the parent's pages + 1 trapframe");
+  printf("  fork used %d pages for a parent of %d pages\n",
+         usedpages(&before, &after), (int)(PGROUNDUP(sz) / PGSIZE));
+  write(p[1], "x", 1);
+  wait(0);
+  snap(&after);
+  checki("pages used after the child exits", usedpages(&before, &after), 0);
+  close(p[0]);
+  close(p[1]);   // frees the pipe's page, so take a new snapshot below
+
+  // A child takes every free page with sbrk until it fails.
+  snap(&before);
+  pid = xfork();
+  if(pid == 0){
+    while(sbrk(PGSIZE) != (char *)-1)
+      ;
+    snap(&after);
+    // sbrk fails when kalloc() finds the free list empty. If that was the
+    // page-table page, uvmalloc() frees the data page it just got: 1 page left.
+    exit(after.freemem == 0 || after.freemem == PGSIZE ? 0 : 1);
+  }
+  wait(&status);
+  checki("child that used up memory sees freemem 0 (or 1 page)", status, 0);
+  snap(&after);
+  checki("pages used after that child exits", usedpages(&before, &after), 0);
+}
+
 struct test {
   void (*fn)(void);
   char *name;
@@ -1017,6 +1090,7 @@ struct test {
   { test_nfile,      "system-wide limit NFILE" },
   { test_nproc,      "process table full (NPROC)" },
   { test_badptr,     "bad user pointers" },
+  { test_freemem,    "freemem: sbrk, fork, out of memory" },
 };
 #define NTEST ((int)(sizeof(tests) / sizeof(tests[0])))
 
