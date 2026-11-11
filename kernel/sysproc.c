@@ -115,6 +115,69 @@ sys_pgprint(void)
 }
 #endif
 
+#ifdef LAB_PGTBL
+#define PGACCESS_MAX 64   // at most 64 pages, so the bitmask fits in a uint64
+
+// PTE of a user page at va, or 0 if va is unmapped or kernel-only
+// (stack guard page, trapframe, trampoline).
+static pte_t*
+userpte(pagetable_t pagetable, uint64 va)
+{
+  pte_t *pte = walk(pagetable, va, 0);
+
+  if(pte == 0 || (*pte & PTE_V) == 0 || (*pte & PTE_U) == 0)
+    return 0;
+  return pte;
+}
+
+// pgaccess(base, len, mask): report which of the len pages starting at base
+// were accessed since the last call. Bit i of the bitmask is page i.
+// Returns 0, or -1 on bad arguments.
+int
+sys_pgaccess(void)
+{
+  uint64 base, umask;
+  int len;
+  uint64 mask = 0;
+  pte_t *pte;
+  struct proc *p = myproc();
+
+  argaddr(0, &base);
+  argint(1, &len);
+  argaddr(2, &umask);
+
+  if(len <= 0 || len > PGACCESS_MAX)
+    return -1;
+  base = PGROUNDDOWN(base);
+  // walk() panics on va >= MAXVA, so every page must be below it.
+  if(base >= MAXVA || len > (MAXVA - base) / PGSIZE)
+    return -1;
+
+  // Pass 1: read the access bits.
+  for(int i = 0; i < len; i++){
+    pte = userpte(p->pagetable, base + (uint64)i * PGSIZE);
+    if(pte && (*pte & PTE_A))
+      mask |= 1L << i;
+  }
+
+  // Copy only the bytes that hold len bits: ceil(len / 8).
+  // On failure nothing has been cleared yet, so no access is lost.
+  if(copyout(p->pagetable, umask, (char *)&mask, (len + 7) / 8) < 0)
+    return -1;
+
+  // Pass 2: clear the bits just reported, so the next call only sees
+  // new accesses. The TLB is flushed by userret (trampoline.S) before
+  // returning to user space, so the hardware will set PTE_A again.
+  for(int i = 0; i < len; i++){
+    if(mask & (1L << i)){
+      pte = userpte(p->pagetable, base + (uint64)i * PGSIZE);
+      *pte &= ~PTE_A;
+    }
+  }
+  return 0;
+}
+#endif
+
 
 uint64
 sys_kill(void)

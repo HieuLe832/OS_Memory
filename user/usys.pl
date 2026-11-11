@@ -42,5 +42,6 @@ entry("send");
 entry("recv");
 entry("pgpte");
 entry("kpgtbl");
+entry("pgaccess");
 entry("pgprint");
 entry("sysinfo");
