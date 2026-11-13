@@ -1,0 +1,30 @@
+% sections/41-vmprint.tex
+% Vai C - Bài 2: Cài đặt vmprint()
+
+Hàm \texttt{vmprint(pagetable\_t pagetable)} có nhiệm vụ duyệt và in toàn bộ cấu trúc bảng phân trang ba cấp theo kiến trúc RISC-V Sv39 của một tiến trình người dùng, theo đúng định dạng phân cấp mà đề bài yêu cầu.
+
+\subsubsection{Cấu trúc bảng phân trang Sv39 và nguyên lý duyệt cây}
+Kiến trúc Sv39 sử dụng địa chỉ ảo 39 bit được chia thành 3 chỉ số 9 bit ($L_2, L_1, L_0$) tương ứng với 3 cấp bảng phân trang và 12 bit offset cho trang 4096 byte. Mỗi trang bảng phân trang chứa đúng $2^9 = 512$ mục từ bảng trang (PTE), mỗi PTE có kích thước 8 byte.
+
+Để in toàn bộ cấu trúc cây mà không làm thay đổi trạng thái bảng trang, hàm \texttt{vmprint} in địa chỉ vật lý gốc của bảng trang (lưu trong thanh ghi \texttt{satp}), sau đó gọi hàm đệ quy phụ trợ \texttt{vmprintwalk(pagetable, 1)} với độ sâu khởi đầu $\text{depth} = 1$:
+
+\begin{itemize}
+    \item \textbf{Duyệt tuần tự 512 mục từ:} Tại mỗi trang bảng phân trang ở độ sâu hiện tại, hàm quét qua tất cả 512 chỉ số $i \in [0, 511]$.
+    \item \textbf{Kiểm tra tính hợp lệ:} Bỏ qua các mục từ có bit hợp lệ bị tắt (\texttt{(pte \& PTE\_V) == 0}).
+    \item \textbf{Thụt lề theo độ sâu:} In lề đầu dòng tương ứng với độ sâu bằng cách lặp lại chuỗi \texttt{" .."} đúng $\text{depth}$ lần (cấp 2 có 1 cụm, cấp 1 có 2 cụm, và cấp 0 có 3 cụm).
+    \item \textbf{In thông tin PTE:} In chỉ số mục từ $i$, giá trị nhị phân/hex của PTE (\texttt{\%p}), và địa chỉ vật lý đích thông qua macro \texttt{PTE2PA(pte)} (tính bằng công thức $(\text{pte} \gg 10) \ll 12$).
+\end{itemize}
+
+\subsubsection{Phân biệt trang lá (Leaf) và trang trung gian (Non-leaf)}
+Một thách thức quan trọng khi duyệt cây là xác định khi nào một PTE trỏ đến bảng trang cấp dưới (non-leaf) và khi nào trỏ đến trang vật lý dữ liệu (leaf):
+\begin{itemize}
+    \item Theo chuẩn phần cứng RISC-V, một PTE là \textbf{non-leaf} khi và chỉ khi cả ba bit quyền Đọc (\texttt{PTE\_R}), Ghi (\texttt{PTE\_W}) và Thực thi (\texttt{PTE\_X}) đều bằng 0:
+    \[
+    (\text{pte} \ \& \ (\text{PTE\_R} \mid \text{PTE\_W} \mid \text{PTE\_X})) == 0
+    \]
+    Khi điều kiện này thỏa mãn, địa chỉ vật lý \texttt{PTE2PA(pte)} chính là địa chỉ của bảng trang cấp kế tiếp. Hàm thực hiện ép kiểu sang \texttt{pagetable\_t} và đệ quy xuống với $\text{depth} + 1$.
+    \item Ngược lại, nếu có ít nhất một trong các bit \texttt{PTE\_R}, \texttt{PTE\_W}, hoặc \texttt{PTE\_X} được bật, đây là \textbf{PTE lá (leaf)} chứa trang bộ nhớ thực sự. Hàm dừng đệ quy tại nhánh này.
+\end{itemize}
+
+Cách tiếp cận dựa vào ba bit $R, W, X$ (tương tự như hàm giải phóng bảng trang \texttt{freewalk()} trong \texttt{kernel/vm.c}) mang tính tổng quát cao hơn việc so sánh cố định theo độ sâu ($\text{depth} < 3$), đảm bảo tính tương thích ngay cả khi hệ điều hành hỗ trợ superpage (trang lá nằm ở cấp 1).
+

@@ -1,0 +1,6 @@
+% sections/10-chuahieu-C.tex
+% Vai C - Bài 2: Những khái niệm chưa hiểu rõ (chỉ chứa các dòng \item)
+
+\item \textbf{Quy ước mở rộng dấu trong địa chỉ ảo RISC-V Sv39 và giới hạn \texttt{MAXVA} của xv6:} Theo đặc tả phần cứng RISC-V Sv39, không gian địa chỉ ảo 39 bit đòi hỏi các bit từ 39 đến 63 phải là bản sao mở rộng dấu của bit thứ 38 (tạo ra hai nửa không gian hợp lệ ở cực dưới và cực trên của dải 64 bit). Tuy nhiên, xv6 lại chọn giải pháp đơn giản hóa bằng cách giới hạn địa chỉ tối đa là $\text{MAXVA} = 2^{38}$ (dẫn tới chỉ số cấp 2 tối đa chỉ là 255 thay vì 511). Nhóm muốn tìm hiểu sâu hơn về ưu và nhược điểm của lựa chọn này so với các hệ điều hành lớn như Linux khi quản lý không gian nhớ cấp độ người dùng và nhân.
+
+\item \textbf{Cơ chế phần cứng cập nhật các bit Accessed (A) và Dirty (D) trong MMU:} Trong kiến trúc RISC-V, việc cập nhật các bit $PTE\_A$ và $PTE\_D$ khi có thao tác truy cập trang có thể được thực hiện tự động bởi phần cứng (Hardware-managed) hoặc do MMU phát sinh ngoại lệ để phần mềm can thiệp (Software-managed). Nhóm mong muốn tìm hiểu thêm về cách QEMU và các dòng chip RISC-V thương mại hiện nay triển khai cơ chế này, cũng như ảnh hưởng của các thao tác xóa bit $PTE\_A$ đến hiệu năng vô hiệu hóa bộ đệm chuyển đổi địa chỉ (TLB invalidation).
