@@ -1,0 +1,110 @@
+% sections/52-pte-a.tex
+% Vai A - Bài 3: Bit truy cập PTE_A: khi nào được bật và xóa
+
+Hiểu rõ bản chất vòng đời của bit truy cập (\texttt{PTE\_A}) trên kiến trúc RISC-V Sv39 -- bao gồm thực thể nào bật, thực thể nào xóa, sự tương tác với bộ đệm chuyển đổi địa chỉ (TLB), và các trường hợp biên đặc thù trong nhân -- là cơ sở để nắm vững nguyên lý quản lý bộ nhớ ảo của hệ điều hành.
+
+\subsubsection{Cấu trúc bit và định nghĩa \texttt{PTE\_A} trong chuẩn RISC-V Sv39}
+Theo đặc tả kiến trúc đặc quyền RISC-V (\emph{RISC-V Privileged Architecture Specification}), mỗi mục từ bảng trang (PTE) có độ dài 64 bit, trong đó 10 bit thấp nhất (từ bit 0 đến bit 9) được dành riêng để lưu trữ các cờ trạng thái và thuộc tính bảo vệ trang:
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|c|c|l|}
+\hline
+\textbf{Vị trí bit} & \textbf{Tên cờ} & \textbf{Ý nghĩa chức năng} \\ \hline
+Bit 0 & \texttt{PTE\_V} & Valid: Mục từ hợp lệ và đang được sử dụng. \\ \hline
+Bit 1 & \texttt{PTE\_R} & Read: Cho phép quyền đọc trang. \\ \hline
+Bit 2 & \texttt{PTE\_W} & Write: Cho phép quyền ghi vào trang. \\ \hline
+Bit 3 & \texttt{PTE\_X} & Execute: Cho phép quyền nạp lệnh và thực thi mã từ trang. \\ \hline
+Bit 4 & \texttt{PTE\_U} & User: Cho phép chế độ người dùng (U-mode) truy cập trang. \\ \hline
+Bit 5 & \texttt{PTE\_G} & Global: Ánh xạ toàn cục trên mọi không gian địa chỉ (xv6 không dùng). \\ \hline
+\textbf{Bit 6} & \textbf{\texttt{PTE\_A}} & \textbf{Accessed: Trang đã được truy cập (đọc, ghi hoặc nạp lệnh).} \\ \hline
+Bit 7 & \texttt{PTE\_D} & Dirty: Trang đã bị ghi đổi dữ liệu (trang bẩn). \\ \hline
+Bit 8--9 & \texttt{RSW} & Reserved for Software: Dành riêng cho hệ điều hành tùy biến. \\ \hline
+Bit 10--53 & \texttt{PPN} & Physical Page Number: Địa chỉ khung trang vật lý 44 bit. \\ \hline
+\end{tabular}
+\caption{Đặc tả cấu trúc các bit cờ trạng thái của một PTE trong chuẩn RISC-V Sv39}
+\label{tab:pte-flags}
+\end{table}
+
+Vì cờ \emph{Accessed} nằm tại vị trí bit thứ 6, macro \texttt{PTE\_A} được định nghĩa trong \texttt{kernel/riscv.h} bằng phép dịch bit:
+\[
+\texttt{\#define PTE\_A (1L << 6)}
+\]
+với hậu tố \texttt{L} để đảm bảo phép toán được thực hiện trên kiểu số nguyên dài 64 bit (\texttt{uint64}).
+
+\subsubsection{Cơ chế kích hoạt (Bật) bit \texttt{PTE\_A}: Vai trò của phần cứng}
+Trong kiến trúc máy tính, việc giám sát từng chu kỳ truy cập bộ nhớ phải diễn ra với tốc độ cực cao, do đó trách nhiệm bật bit $\text{PTE\_A}$ thuộc về \textbf{phần cứng MMU} (trong môi trường thực nghiệm của đồ án, trình giả lập QEMU đóng vai trò mô phỏng phần cứng CPU RISC-V):
+
+\begin{itemize}
+    \item \textbf{Thời điểm kích hoạt:} Khi bộ xử lý thực hiện phân giải địa chỉ ảo sang địa chỉ vật lý, nếu xảy ra hiện tượng trượt bộ đệm dịch địa chỉ (\emph{TLB Miss}), bộ duyệt bảng trang phần cứng (\emph{Hardware Page Table Walker}) sẽ lần lượt duyệt qua các cấp $L_2 \to L_1 \to L_0$ trong bộ nhớ chính. Tại mục từ lá ở cấp 0:
+    \begin{itemize}
+        \item Nếu bit $\text{PTE\_A}$ của trang đang có giá trị bằng 0, phần cứng sẽ \textbf{tự động ghi giá trị 1} vào bit thứ 6 của PTE đó ngay trong bộ nhớ RAM, trước khi nạp thông tin ánh xạ vào bộ đệm TLB.
+        \item Nếu bit $\text{PTE\_A}$ đã có giá trị bằng 1, phần cứng không cần ghi lại mà trực tiếp nạp ánh xạ vào TLB.
+    \end{itemize}
+    \item \textbf{Loại thao tác truy cập kích hoạt cờ:} Bất kỳ thao tác truy cập bộ nhớ hợp lệ nào từ tiến trình người dùng đều khiến phần cứng bật bit $\text{PTE\_A}$, bao gồm:
+    \begin{enumerate}[(a)]
+        \item \emph{Đọc dữ liệu (Memory Read):} Ví dụ đọc giá trị biến hoặc mảng (\texttt{c = buf[i]}).
+        \item \emph{Ghi dữ liệu (Memory Write):} Ví dụ gán giá trị vào vùng nhớ (\texttt{buf[i] = 1}). Khi ghi dữ liệu, phần cứng sẽ đồng thời bật cả bit $\text{PTE\_A}$ (Accessed) và bit $\text{PTE\_D}$ (Dirty).
+        \item \emph{Nạp lệnh thực thi (Instruction Fetch):} Khi CPU nạp mã máy của trang văn bản mã (\emph{Text segment}) để thực thi lệnh kế tiếp, phần cứng cũng tự động bật bit $\text{PTE\_A}$ của trang chứa lệnh đó.
+    \end{enumerate}
+    \item \textbf{Hardware-managed vs Software-managed:} Chuẩn RISC-V cho phép hai mô hình xử lý bit A/D: hoặc phần cứng tự động cập nhật vào RAM (\emph{Hardware-managed}), hoặc phần cứng phát sinh một ngoại lệ bẫy trang (\emph{Page Fault exception}) để hệ điều hành cập nhật bằng phần mềm (\emph{Software-managed}). QEMU trên cấu hình Sv39 của xv6 triển khai mô hình phần cứng tự cập nhật trực tiếp, giúp việc theo dõi truy cập đạt hiệu năng tối đa mà không gây tiêu tốn chi phí ngắt phần mềm.
+\end{itemize}
+
+\subsubsection{Cơ chế xóa bit \texttt{PTE\_A}: Trách nhiệm của Hệ điều hành}
+Khác với việc bật bit diễn ra tự động ở tầng phần cứng, \textbf{phần cứng không bao giờ tự động hạ bit $\text{PTE\_A}$ từ 1 về 0}. Nhiệm vụ xóa bit hoàn toàn thuộc về \textbf{hệ điều hành (Kernel)}:
+
+\begin{itemize}
+    \item \textbf{Vị trí và thời điểm xóa:} Kernel tiến hành xóa bit $\text{PTE\_A}$ bên trong hàm xử lý \texttt{sys\_pgaccess()} tại lượt quét thứ hai, sau khi đã xác nhận sao chép thành công bitmask kết quả ra không gian người dùng:
+    \[
+    *\text{pte} \ \&= \sim\text{PTE\_A};
+    \]
+    \item \textbf{Tại sao bắt buộc phải xóa bit?}
+    Nếu hệ điều hành không chủ động xóa bit $\text{PTE\_A}$ sau mỗi lần kiểm tra, giá trị của bit này sẽ vĩnh viễn duy trì ở trạng thái 1 sau lần truy cập đầu tiên của tiến trình. Khi đó, ở các lần gọi \texttt{pgaccess} tiếp theo, bitmask trả về sẽ luôn báo cáo mọi trang đã từng được truy cập trong toàn bộ vòng đời của chương trình. Điều này làm mất đi khả năng đo lường \emph{tập làm việc tức thời} (\emph{Working Set}) của tiến trình, và khiến các thuật toán phân trang quan trọng (như thuật toán đồng hồ \emph{Clock Algorithm} hay thuật toán cơ hội thứ hai \emph{Second Chance}) không thể phân biệt được trang nào mới được sử dụng và trang nào đã không còn được đụng đến từ lâu.
+\end{itemize}
+
+\subsubsection{Bộ đệm chuyển đổi địa chỉ (TLB) và lệnh đồng bộ \texttt{sfence.vma}}
+Việc xóa bit $\text{PTE\_A}$ trong bộ nhớ chính RAM đặt ra một thách thức tiềm ẩn nghiêm trọng liên quan đến tính nhất quán của bộ đệm chuyển đổi địa chỉ (\emph{Translation Lookaside Buffer - TLB}):
+
+\begin{enumerate}[1.]
+    \item \textbf{Hiện tượng trễ phản xạ trạng thái do TLB:}
+    Khi kernel thay đổi giá trị của PTE trong bộ nhớ để xóa bit $\text{PTE\_A}$ về 0, một bản dịch cũ của mục từ này (với trạng thái $\text{PTE\_A} = 1$) vẫn có thể đang nằm trong bộ nhớ đệm TLB của CPU. Nếu tiến trình người dùng tiếp tục truy cập vào trang đó, bộ xử lý sẽ gặp hiện tượng trúng bộ đệm (\emph{TLB Hit}). Khi trúng TLB, CPU chuyển đổi địa chỉ ngay lập tức dựa trên thông tin lưu trong TLB mà \textbf{không thực hiện duyệt bảng trang xuống RAM}. Hậu quả là phần cứng sẽ không nhận biết được bit $\text{PTE\_A}$ trong RAM đang bằng 0, và do đó bit này sẽ không được bật lại trong bộ nhớ chính!
+    
+    \item \textbf{Chỉ thị đồng bộ \texttt{sfence.vma}:}
+    Để giải quyết vấn đề trên, kiến trúc RISC-V cung cấp chỉ thị \texttt{sfence.vma} (\emph{Supervisor Fence Virtual Memory Address}). Lệnh này có chức năng vô hiệu hóa (flush) toàn bộ hoặc một phần các bản ghi trong TLB, buộc CPU phải đọc lại các mục từ bảng phân trang từ RAM ở những lần truy cập kế tiếp.
+    
+    \item \textbf{Cơ chế đồng bộ tự nhiên tại \texttt{userret} trong xv6:}
+    Trong xv6, một câu hỏi kỹ thuật quan trọng đặt ra là: \emph{Tại sao trong thân hàm \texttt{sys\_pgaccess()}, ta không cần gọi lệnh \texttt{sfence.vma}?}
+    
+    Câu trả lời nằm ở luồng chuyển ngữ cảnh của xv6: Mọi lời gọi hệ thống khi hoàn tất đều phải đi qua hàm \texttt{usertrapret()} (\texttt{kernel/trap.c}), và sau đó bàn giao quyền điều khiển cho đoạn mã bẫy hợp ngữ \texttt{userret} nằm trong trang dùng chung \texttt{trampoline.S}. Tại \texttt{userret}:
+\begin{lstlisting}[style=xv6code]
+# switch to the user page table...
+csrw satp, a1
+sfence.vma zero, zero
+\end{lstlisting}
+    Trước khi chuyển thanh ghi gốc bảng trang \texttt{satp} sang không gian người dùng và thực hiện lệnh trở về \texttt{sret}, mã nguồn xv6 đã \textbf{luôn luôn thực thi lệnh \texttt{sfence.vma zero, zero}}. Lệnh này xóa sạch toàn bộ TLB của bộ vi xử lý trên lõi hiện tại. Nhờ cơ chế mặc định này, khi tiến trình người dùng tiếp tục thực thi mã lệnh sau lời gọi \texttt{pgaccess}, toàn bộ TLB chắc chắn đã được làm mới, đảm bảo phần cứng sẽ thực hiện duyệt bảng trang và bật lại bit $\text{PTE\_A}$ trên bộ nhớ chính ngay khi có thao tác truy cập mới.
+\end{enumerate}
+
+\subsubsection{Hạn chế kỹ thuật: Thao tác của Kernel và hiện tượng không kích hoạt bit \texttt{PTE\_A}}
+Một hành vi đặc biệt cần được lưu ý trong thiết kế hệ điều hành là sự khác biệt giữa thao tác truy cập của chính tiến trình người dùng và thao tác truy cập do nhân thực hiện thay cho người dùng:
+
+\begin{itemize}
+    \item \textbf{Cơ chế hoạt động của \texttt{copyout()} và các thao tác trong nhân:}
+    Khi một tiến trình người dùng gọi hệ thống để yêu cầu kernel nạp dữ liệu vào bộ nhớ của mình -- chẳng hạn như gọi \texttt{read(fd, buf, len)} từ một tệp tin hay đường ống dẫn (\emph{pipe}), hoặc khi kernel cấp phát trang mới thông qua \texttt{sbrk()} / \texttt{uvmalloc()} và tiến hành xóa trang về giá trị 0 (\texttt{memset(mem, 0, PGSIZE)}):
+    \begin{itemize}
+        \item Kernel không sử dụng bảng phân trang của người dùng (\texttt{p->pagetable}) để đọc ghi dữ liệu.
+        \item Thay vào đó, hàm \texttt{copyout()} tra cứu địa chỉ vật lý của trang thông qua hàm \texttt{walkaddr()}, sau đó thực hiện sao chép dữ liệu trực tiếp bằng \texttt{memmove()} qua \textbf{bảng phân trang của chính Kernel} (\texttt{kernel\_pagetable}).
+        \item Trong bảng trang của kernel, toàn bộ dải bộ nhớ vật lý từ \texttt{KERNBASE} đến \texttt{PHYSTOP} được ánh xạ đồng nhất (\emph{Direct Mapping}).
+    \end{itemize}
+    \item \textbf{Hệ quả đối với bit $\text{PTE\_A}$:}
+    Do thao tác truy cập bộ nhớ của kernel được thực hiện trên PTE của bảng trang nhân chứ không thông qua PTE trong bảng trang của tiến trình người dùng, phần cứng MMU chỉ cập nhật bit của bảng trang nhân (nếu có), trong khi \textbf{bit $\text{PTE\_A}$ trong bảng phân trang người dùng vẫn giữ nguyên bằng 0}.
+    \item \textbf{Minh chứng thực nghiệm:}
+    Hiện tượng này được minh chứng rõ nét qua hai kịch bản:
+    \begin{enumerate}[(1)]
+        \item Một trang vừa mới được cấp phát bằng lệnh \texttt{sbrk()} luôn có bit $\text{PTE\_A} = 0$, mặc dù hàm \texttt{uvmalloc()} đã ghi giá trị 0 lên toàn bộ 4096 byte của trang đó.
+        \item Khi một tiến trình gọi \texttt{read()} từ pipe để ghi dữ liệu vào một trang, kiểm tra \texttt{pgaccess} ngay sau đó vẫn trả về bit bằng 0.
+    \end{enumerate}
+    Chỉ khi nào chính mã nguồn ở không gian người dùng (U-mode) chạm vào vùng nhớ (đọc một byte, ghi một byte, hoặc nạp lệnh), bit $\text{PTE\_A}$ trên bảng phân trang của tiến trình mới được phần cứng kích hoạt.
+\end{itemize}
+

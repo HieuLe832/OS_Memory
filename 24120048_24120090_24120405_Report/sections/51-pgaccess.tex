@@ -1,0 +1,112 @@
+% sections/51-pgaccess.tex
+% Vai A - Bài 3: Cài đặt system call pgaccess
+
+System call \texttt{pgaccess} cung cấp cơ chế cho phép tiến trình người dùng theo dõi và kiểm tra xem các trang bộ nhớ ảo nào trong một dải trang liên tiếp đã được truy cập (đọc, ghi, hoặc nạp lệnh thực thi) kể từ lần kiểm tra trước đó. Đây là nền tảng cốt lõi cho các kỹ thuật quản lý bộ nhớ nâng cao ở user space như Garbage Collection, Garbage Collector phân vùng, phát hiện tập làm việc (\emph{Working Set}), hoặc triển khai các thuật toán thay thế trang ảo (Paging / Swapping).
+
+\subsubsection{Mục tiêu và nguyên mẫu hàm}
+Hàm hệ thống \texttt{pgaccess} được định nghĩa với nguyên mẫu tại \texttt{user/user.h}:
+\begin{center}
+\texttt{int pgaccess(void *base, int len, void *mask);}
+\end{center}
+
+Các tham số đầu vào được quy ước như sau:
+\begin{itemize}
+    \item \texttt{base}: Địa chỉ ảo bắt đầu của trang đầu tiên cần kiểm tra. Địa chỉ này không bắt buộc phải căn chỉnh theo biên trang 4096 byte.
+    \item \texttt{len}: Số lượng trang ảo liên tiếp cần quét kể từ trang chứa \texttt{base}.
+    \item \texttt{mask}: Địa chỉ bộ nhớ trong không gian người dùng trỏ tới buffer nhận kết quả dưới dạng chuỗi bit (\emph{bitmask}). Trong đó, bit thứ $i$ đại diện cho trạng thái truy cập của trang thứ $i$ ($i \in [0, \text{len} - 1]$); bit bằng 1 thể hiện trang đã được truy cập, bit bằng 0 thể hiện trang chưa được truy cập hoặc không hợp lệ. Trang đầu tiên ứng với bit có trọng số thấp nhất (LSB - bit 0).
+\end{itemize}
+
+Hàm trả về giá trị $0$ nếu thực hiện thành công, và trả về $-1$ nếu các tham số truyền vào không hợp lệ hoặc thao tác sao chép dữ liệu ra không gian người dùng thất bại.
+
+\subsubsection{Quy trình đăng ký system call trong xv6}
+Để tích hợp \texttt{pgaccess} vào nhân hệ điều hành xv6, các tệp nguồn sau đã được chỉnh sửa theo chuẩn POSIX thu nhỏ của xv6:
+\begin{itemize}
+    \item \texttt{kernel/syscall.h}: Định nghĩa mã định danh cuộc gọi hệ thống mới \texttt{\#define SYS\_pgaccess 35}.
+    \item \texttt{kernel/syscall.c}: Khai báo nguyên mẫu hàm trong nhân \texttt{extern uint64 sys\_pgaccess(void);} và đăng ký phần tử \texttt{[SYS\_pgaccess] sys\_pgaccess} vào bảng con trỏ hàm \texttt{syscalls[]}.
+    \item \texttt{user/user.h}: Khai báo hàm nguyên mẫu \texttt{int pgaccess(void *base, int len, void *mask);} để các chương trình người dùng có thể liên kết và gọi hàm trực tiếp.
+    \item \texttt{user/usys.pl}: Thêm chỉ thị \texttt{entry("pgaccess");} để trình sinh mã tự động tạo đoạn mã bẫy hợp ngữ (trap stub) tương ứng, nạp mã số syscall vào thanh ghi \texttt{a7} và thực thi lệnh \texttt{ecall}.
+\end{itemize}
+
+\subsubsection{Kiểm tra ràng buộc tham số và an toàn bộ nhớ}
+Trong hàm xử lý nhân \texttt{sys\_pgaccess()} tại \texttt{kernel/sysproc.c}, kernel thu nhận các tham số từ các thanh ghi bộ xử lý thông qua \texttt{argaddr(0, \&base)}, \texttt{argint(1, \&len)}, và \texttt{argaddr(2, \&umask)}. Các kiểm tra an toàn nghiêm ngặt được áp dụng trước khi duyệt bảng trang:
+
+\begin{enumerate}[1.]
+    \item \textbf{Giới hạn số trang tối đa ($\text{len} \in [1, 64]$):}
+    Đề bài cho phép thiết lập ngưỡng tối đa số trang trong một lời gọi. Nhóm định nghĩa hằng số \texttt{PGACCESS\_MAX = 64}. Lựa chọn này giúp toàn bộ kết quả bitmask vừa vặn hoàn hảo trong một biến nguyên không dấu 64 bit (\texttt{uint64 mask}) lưu trên ngăn xếp (stack) của nhân. Thiết kế này loại bỏ hoàn toàn nhu cầu cấp phát bộ nhớ động (\texttt{kalloc}) trong kernel, ngăn chặn phân mảnh bộ nhớ và rò rỉ tài nguyên khi syscall bị lỗi, đồng thời giữ cho thời gian chiếm giữ CPU của kernel luôn trong giới hạn ngắn. Nếu $\text{len} \le 0$ hoặc $\text{len} > 64$, hàm trả về $-1$.
+
+    \item \textbf{Căn chỉnh địa chỉ cơ sở (\texttt{PGROUNDDOWN}):}
+    Tham số \texttt{base} do người dùng truyền vào có thể là một con trỏ bất kỳ (ví dụ được trả về từ \texttt{malloc()}), không nhất thiết chia hết cho kích thước trang $\text{PGSIZE} = 4096$. Thao tác làm tròn xuống:
+    \[
+    \text{base} = \text{PGROUNDDOWN}(\text{base})
+    \]
+    xác định chính xác trang bắt đầu (trang 0). Dù hàm tra cứu bảng trang \texttt{walk()} tự động lược bỏ 12 bit offset thấp của địa chỉ ảo, bước làm tròn này là bắt buộc để phép kiểm tra tràn không gian địa chỉ ảo ở bước kế tiếp diễn ra chính xác. Nếu không làm tròn, một dải trang hợp lệ nằm sát cận trên của không gian bộ nhớ (ví dụ $\text{base} = \text{MAXVA} - \text{PGSIZE} + 100$ với $\text{len} = 1$) sẽ bị tính toán sai tổng kích thước và bị loại bỏ oan.
+
+    \item \textbf{Phòng chống tràn giới hạn địa chỉ \texttt{MAXVA} và tránh sập nhân (Kernel Panic):}
+    Trong kiến trúc bộ nhớ ảo xv6, hàm \texttt{walk(pagetable, va, alloc)} trong \texttt{kernel/vm.c} có điều kiện bảo vệ nghiêm ngặt: nếu $\text{va} \ge \text{MAXVA}$, kernel sẽ lập tức gọi \texttt{panic("walk")}, làm sập toàn bộ hệ điều hành. Do đó, \texttt{sys\_pgaccess} bắt buộc phải kiểm tra:
+    \[
+    \text{base} \ge \text{MAXVA} \quad \lor \quad \text{len} > \frac{\text{MAXVA} - \text{base}}{\text{PGSIZE}}
+    \]
+    Điều kiện này đảm bảo rằng mọi địa chỉ ảo $\text{base} + i \times \text{PGSIZE}$ được duyệt trong vòng lặp đều nằm nghiêm ngặt dưới ngưỡng $\text{MAXVA}$, triệt tiêu hoàn toàn khả năng người dùng gây sập kernel thông qua các tham số dị thường.
+\end{enumerate}
+
+\subsubsection{Hàm phụ trợ định vị mục từ bảng trang \texttt{userpte()}}
+Để truy xuất mục từ bảng trang (PTE) cấp 0 của một địa chỉ ảo thuộc tiến trình người dùng, nhóm xây dựng hàm nội bộ \texttt{userpte(pagetable\_t pagetable, uint64 va)}:
+\begin{itemize}
+    \item Gọi \texttt{walk(pagetable, va, 0)} với tham số $\text{alloc} = 0$, nghĩa là chỉ tra cứu các cấp bảng trang hiện có mà không tự ý cấp phát thêm các trang bảng trang trung gian.
+    \item \textbf{Xử lý trang không ánh xạ hoặc không thuộc quyền người dùng:} Hàm kiểm tra ba điều kiện:
+    \[
+    \text{pte} == 0 \quad \lor \quad (*\text{pte} \ \& \ \text{PTE\_V}) == 0 \quad \lor \quad (*\text{pte} \ \& \ \text{PTE\_U}) == 0
+    \]
+    Nếu con trỏ trả về là null, hoặc bit hợp lệ tắt ($\text{PTE\_V} = 0$), hoặc bit quyền người dùng tắt ($\text{PTE\_U} = 0$), hàm trả về giá trị $0$.
+    \item \textbf{Ý nghĩa thiết kế:} Các trang bộ nhớ chưa được cấp phát (nằm trên đỉnh heap), hoặc các trang đặc quyền chỉ dành riêng cho kernel như trang bảo vệ ngăn xếp (\emph{Guard Page}), trang bẫy lỗi (\emph{Trapframe}), hay trang chuyển ngữ cảnh (\emph{Trampoline}) đều không có cờ $\text{PTE\_U}$. Nhờ cơ chế lọc này, hàm xem các trang đó như chưa được truy cập (bit bằng 0 trong bitmask), không xem đó là lỗi làm dừng cuộc gọi hệ thống, đồng thời ngăn chặn người dùng can thiệp hoặc xóa bit trạng thái của các cấu trúc nhân nhạy cảm.
+\end{itemize}
+
+\subsubsection{Thuật toán hai lượt (Two-pass Algorithm) và an toàn sao chép}
+Quy trình kiểm tra và cập nhật bit truy cập được tổ chức thành thuật toán hai lượt với điểm then chốt là cơ chế an toàn sao chép dữ liệu (\emph{Atomic-like rollback on failure}):
+
+\begin{itemize}
+    \item \textbf{Lượt 1 -- Đọc trạng thái truy cập (Pass 1: Read):}
+    Kernel khởi tạo biến \texttt{mask = 0}. Duyệt vòng lặp $i$ từ $0$ đến $\text{len} - 1$. Với mỗi trang ảo $\text{va} = \text{base} + i \times \text{PGSIZE}$, gọi \texttt{userpte(p->pagetable, va)}. Nếu tìm thấy PTE hợp lệ và bit $\text{PTE\_A}$ đang được bật ($*\text{pte} \ \& \ \text{PTE\_A}$ khác 0), kernel bật bit tương ứng trong mặt nạ:
+    \[
+    \text{mask} \mid= (1\text{L} \ll i)
+    \]
+
+    \item \textbf{Bước trung gian -- Sao chép an toàn ra User Space:}
+    Kernel tiến hành sao chép kết quả về địa chỉ con trỏ \texttt{umask} của người dùng bằng hàm \texttt{copyout}:
+    \begin{center}
+    \texttt{copyout(p->pagetable, umask, (char *)\&mask, (len + 7) / 8)}
+    \end{center}
+    \textbf{Tối ưu kích thước sao chép:} Số byte cần chép ra được tính theo công thức làm tròn lên:
+    \[
+    \text{bytes} = \left\lceil \frac{\text{len}}{8} \right\rceil = \frac{\text{len} + 7}{8}
+    \]
+    Nếu người dùng chỉ kiểm tra $\text{len} \le 8$ trang và chỉ cấp phát bộ đệm 1 byte, kernel chỉ ghi đúng 1 byte ra không gian người dùng mà tuyệt đối không ghi đè tràn sang các byte lân cận. Do kiến trúc RISC-V tuân theo định dạng lưu trữ Little-Endian, byte đầu tiên của biến \texttt{mask} (tại địa chỉ thấp nhất) chứa chính xác các bit từ 0 đến 7, hoàn toàn trùng khớp với thứ tự các trang yêu cầu.
+    
+    \textbf{Bảo toàn dữ liệu khi có lỗi:} Nếu hàm \texttt{copyout} trả về giá trị âm (do địa chỉ \texttt{umask} không hợp lệ, nằm ngoài không gian nhớ hoặc trỏ vào vùng nhớ chỉ đọc), \texttt{sys\_pgaccess} lập tức trả về $-1$. Do bước này diễn ra trước khi xóa bit, các cờ truy cập $\text{PTE\_A}$ trong bảng trang vẫn còn nguyên vẹn, đảm bảo thông tin truy cập không bị đánh mất khi cuộc gọi hệ thống thất bại.
+
+    \item \textbf{Lượt 2 -- Xóa bit truy cập đã báo cáo (Pass 2: Clear):}
+    Chỉ khi dữ liệu đã được sao chép thành công sang không gian người dùng, kernel mới thực hiện lượt duyệt thứ hai. Để tối ưu hiệu năng, kernel chỉ tra cứu lại PTE cho những trang thực sự có bit bật trong \texttt{mask}:
+    \[
+    \text{if}(\text{mask} \ \& \ (1\text{L} \ll i)) \implies *\text{pte} \ \&= \sim\text{PTE\_A};
+    \]
+    Thao tác này đưa bit $\text{PTE\_A}$ về 0, giúp các lần gọi \texttt{pgaccess} tiếp theo chỉ ghi nhận những truy cập mới phát sinh kể từ thời điểm này.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}m{4.2cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Vị trí / Kỹ thuật} & \centering\textbf{Lý do thiết kế và Lợi ích kỹ thuật} \arraybackslash \\ \hline
+$\text{len} \in [1, 64]$ & Bitmask nằm trọn trong một biến \texttt{uint64} trên stack kernel; không cần cấp phát bộ nhớ động (\texttt{kalloc}); giới hạn thời gian thực thi trong nhân ngắn. \\ \hline
+\texttt{PGROUNDDOWN(base)} & Căn chỉnh địa chỉ con trỏ tự do từ người dùng về đầu trang; ngăn ngừa sai số khi tính toán khoảng cách tới giới hạn \texttt{MAXVA}. \\ \hline
+Kiểm tra $\text{base} + \text{len} \times \text{PGSIZE} \le \text{MAXVA}$ & Triệt tiêu hoàn toàn rủi ro gây Kernel Panic trong hàm \texttt{walk()} khi người dùng truyền tham số địa chỉ không hợp lệ. \\ \hline
+Bỏ qua trang thiếu $\text{PTE\_V}$ hoặc $\text{PTE\_U}$ & Không gây lỗi khi quét vùng heap chưa cấp phát; ngăn chặn tiến trình người dùng can thiệp vào các trang bảo vệ đặc quyền của kernel. \\ \hline
+Chỉ sao chép $\lceil \text{len} / 8 \rceil$ byte & Ngăn chặn ghi đè tràn bộ nhớ của người dùng khi buffer chỉ được cấp phát theo kích thước bit thực tế. \\ \hline
+Quy trình Hai lượt (Đọc $\to$ Ghi $\to$ Xóa) & Đảm bảo tính nhất quán dữ liệu: nếu \texttt{copyout} gặp lỗi con trỏ sai, trạng thái truy cập của các trang không bị xóa mất. \\ \hline
+\end{tabularx}
+\caption{Tổng hợp các quyết định thiết kế then chốt trong cài đặt \texttt{sys\_pgaccess}}
+\label{tab:design-pgaccess}
+\end{table}
+
