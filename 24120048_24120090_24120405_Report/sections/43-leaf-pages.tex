@@ -1,8 +1,7 @@
 % sections/43-leaf-pages.tex
 % Vai C - Bài 2: Giải thích các trang lá trong kết quả vmprint
 
-\subsubsection{Kết quả thực thi thực tế của lệnh \texttt{pgprint echo hi}}
-Khi thực thi lệnh \texttt{pgprint echo hi} trên hệ điều hành xv6, cấu trúc bảng phân trang của tiến trình \texttt{echo} được in ra trước khi dòng chữ \texttt{hi} xuất hiện:
+Kết quả của \texttt{pgprint echo hi} trên xv6:
 
 \begin{lstlisting}[style=ketqua]
 page table 0x0000000087ec6000
@@ -19,21 +18,7 @@ page table 0x0000000087ec6000
 hi
 \end{lstlisting}
 
-\subsubsection{Phương pháp tính toán và phân tích địa chỉ}
-\begin{itemize}
-    \item \textbf{Tính địa chỉ ảo (VA):} Địa chỉ ảo 39 bit được tính trực tiếp từ ba chỉ số $L_2, L_1, L_0$ thông qua công thức ghép bit của Sv39:
-    \[
-    \text{VA} = (L_2 \ll 30) \mid (L_1 \ll 21) \mid (L_0 \ll 12)
-    \]
-    \item \textbf{Phân tích cờ quyền PTE:} Cờ của PTE nằm ở 10 bit nhị phân thấp nhất (\texttt{pte \& 0x3FF}):
-    \begin{itemize}
-        \item Cờ \texttt{0x001}: Chỉ có $\text{PTE\_V} = 1$. Đây là \textbf{PTE non-leaf} trỏ tới trang bảng phân trang cấp dưới.
-        \item Cờ chứa các bit quyền: $\text{PTE\_R} = 2$, $\text{PTE\_W} = 4$, $\text{PTE\_X} = 8$, $\text{PTE\_U} = 16$ ($0\text{x}10$).
-    \end{itemize}
-\end{itemize}
-
-\subsubsection{Chi tiết các trang lá trong không gian tiến trình \texttt{echo}}
-Bảng~\ref{tab:leaf-pages} giải thích toàn diện nội dung, quyền truy cập và mục đích hoạt động của từng trang lá xuất hiện trong kết quả trên:
+Các PTE có cờ \texttt{0x001} (chỉ có V) là PTE trỏ tới page table cấp dưới. Sáu dòng ở cấp 0 là các trang lá. Địa chỉ ảo của một trang lá là $(L_2 \ll 30) \mid (L_1 \ll 21) \mid (L_0 \ll 12)$, và cờ là 10 bit thấp của PTE (V = 1, R = 2, W = 4, X = 8, U = \texttt{0x10}).
 
 \begin{table}[H]
 \centering
@@ -41,33 +26,16 @@ Bảng~\ref{tab:leaf-pages} giải thích toàn diện nội dung, quyền truy 
 \renewcommand{\arraystretch}{1.2}
 \begin{tabularx}{\textwidth}{|c|c|c|c|>{\raggedright\arraybackslash}X|}
 \hline
-\textbf{Chỉ số $(L_2, L_1, L_0)$} & \textbf{Địa chỉ ảo (VA)} & \textbf{Cờ} & \textbf{Các bit bật} & \centering\textbf{Nội dung và Ý nghĩa bảo vệ} \arraybackslash \\ \hline
-
-$0, 0, 0$ & \texttt{0x0000000000} & \texttt{0x01b} & V, R, X, U & 
-\textbf{Text segment (Code):} Chứa mã máy thực thi của chương trình \texttt{echo}. Có bit X để thực thi; không có bit W ngăn việc tự sửa mã hoặc chèn mã độc; có bit U để người dùng chạy được. \\ \hline
-
-$0, 0, 1$ & \texttt{0x0000001000} & \texttt{0x017} & V, R, W, U & 
-\textbf{Data và BSS segment:} Chứa biến toàn cục và hằng dữ liệu ghi được. Có bit W để cập nhật dữ liệu; không có bit X tuân thủ nguyên lý $W \oplus X$ (chống thực thi dữ liệu); có bit U. \\ \hline
-
-$0, 0, 2$ & \texttt{0x0000002000} & \texttt{0x007} & V, R, W & 
-\textbf{Guard page:} Trang bảo vệ ngăn cách giữa Data và User Stack. Hàm \texttt{exec()} gọi \texttt{uvmclear()} để \textbf{xóa bit U}. Nếu stack bị tràn xuống dưới, CPU sẽ kích hoạt Page Fault ngay lập tức thay vì ghi đè làm hỏng vùng Data. \\ \hline
-
-$0, 0, 3$ & \texttt{0x0000003000} & \texttt{0x017} & V, R, W, U & 
-\textbf{User Stack:} Kích thước 1 trang (4096 byte). Đỉnh stack lưu trữ các chuỗi tham số, mảng con trỏ \texttt{argv} và giá trị \texttt{argc} do \texttt{exec()} nạp vào cho hàm \texttt{main()}. \\ \hline
-
-$255, 511, 510$ & \texttt{0x3fffffe000} & \texttt{0x007} & V, R, W & 
-\textbf{Trapframe (\texttt{TRAPFRAME}):} Vùng nhớ lưu trạng thái 32 thanh ghi của tiến trình người dùng khi có ngắt hoặc system call xảy ra. \textbf{Không có bit U} để ngăn tiến trình user đọc/sửa dữ liệu đặc quyền. \\ \hline
-
-$255, 511, 511$ & \texttt{0x3ffffff000} & \texttt{0x00b} & V, R, X & 
-\textbf{Trampoline (\texttt{TRAMPOLINE}):} Chứa mã chuyển đổi ngữ cảnh (\texttt{uservec}/\texttt{userret}). Được ánh xạ tại cùng địa chỉ ảo cao nhất (\texttt{MAXVA - PGSIZE}) ở cả bảng trang user và kernel. Nhờ vậy, khi lệnh chuyển đổi bảng trang ghi vào thanh ghi \texttt{satp}, PC vẫn trỏ tới lệnh hợp lệ tiếp theo. Có quyền X, \textbf{không có bit U} (chỉ chạy ở Supervisor mode). Địa chỉ vật lý $\texttt{pa} = \texttt{0x80006000}$ nằm trong vùng mã kernel. \\ \hline
+\textbf{$(L_2, L_1, L_0)$} & \textbf{Địa chỉ ảo} & \textbf{Cờ} & \textbf{Bit} & \centering\textbf{Nội dung} \arraybackslash \\ \hline
+$0, 0, 0$ & \texttt{0x0} & \texttt{0x01b} & V R X U & \textbf{Code} của \texttt{echo}: đọc và thực thi được, không ghi được. \\ \hline
+$0, 0, 1$ & \texttt{0x1000} & \texttt{0x017} & V R W U & \textbf{Data/BSS}: biến toàn cục, đọc ghi được, không thực thi được. \\ \hline
+$0, 0, 2$ & \texttt{0x2000} & \texttt{0x007} & V R W & \textbf{Guard page}: \texttt{exec()} xóa bit U (\texttt{uvmclear}), nên khi stack tràn xuống, chương trình bị page fault thay vì ghi đè lên data. \\ \hline
+$0, 0, 3$ & \texttt{0x3000} & \texttt{0x017} & V R W U & \textbf{User stack} (1 trang): đỉnh stack chứa các chuỗi tham số, mảng \texttt{argv} mà \texttt{exec()} chuẩn bị cho \texttt{main()}. \\ \hline
+$255, 511, 510$ & \texttt{0x3fffffe000} & \texttt{0x007} & V R W & \textbf{Trapframe}: nơi lưu thanh ghi user khi trap. Không có U nên user không đọc ghi được. \\ \hline
+$255, 511, 511$ & \texttt{0x3ffffff000} & \texttt{0x00b} & V R X & \textbf{Trampoline}: code chuyển giữa user và kernel (\texttt{uservec}, \texttt{userret}), ánh xạ cùng địa chỉ ảo ở page table của user và của kernel, nên vẫn chạy tiếp được khi đổi \texttt{satp}. Không có U. \texttt{pa = 0x80006000} nằm trong vùng code của kernel. \\ \hline
 \end{tabularx}
-\caption{Giải thích chi tiết các trang lá trong kết quả \texttt{vmprint} của tiến trình \texttt{echo}}
+\caption{Các trang lá trong page table của \texttt{echo}}
 \label{tab:leaf-pages}
 \end{table}
 
-\subsubsection{Các nhận xét mở rộng}
-\begin{itemize}
-    \item \textbf{Trạng thái của các bit Accessed (A) và Dirty (D):} Trong toàn bộ các trang lá trên, bit $A$ (bit 6, \texttt{0x40}) và bit $D$ (bit 7, \texttt{0x80}) đều chưa được bật (bằng 0). Nguyên nhân là do tại thời điểm hàm \texttt{vmprint()} được gọi trong \texttt{exec()}, tiến trình người dùng chưa hề chạy lệnh nào qua MMU với bảng phân trang này. Toàn bộ thao tác nạp code (\texttt{loadseg}) và sao chép đối số (\texttt{copyout}) trước đó đều do kernel thực hiện thông qua ánh xạ địa chỉ vật lý trong kernel page table.
-    \item \textbf{Giới hạn chỉ số cấp cao nhất ($L_2$):} Chỉ số tối đa ở cấp 2 trong bảng trang xv6 là 255 thay vì 511, do xv6 giới hạn không gian địa chỉ ảo cực đại là $\text{MAXVA} = 2^{38}$ (38 bit) nhằm tránh việc phải mở rộng dấu (sign-extension) 64 bit của chuẩn RISC-V Sv39.
-    \item \textbf{Sự khác biệt với phiên bản bài tập MIT gốc:} Phiên bản bài tập của MIT có thêm trang ánh xạ $509$ (\texttt{0x013}, quyền V, R, U) dành cho cơ chế tối ưu \texttt{USYSCALL} (bài \texttt{ugetpid}). Do phạm vi đề bài của lớp không yêu cầu bài này, kết quả của nhóm hoàn toàn chuẩn xác khi chỉ có 6 trang lá hợp lệ.
-\end{itemize}
+Không trang lá nào có bit A (\texttt{0x40}) hay D (\texttt{0x80}), vì lúc \texttt{vmprint()} chạy, \texttt{echo} chưa chạy lệnh nào ở user mode. Việc nạp code (\texttt{loadseg}) và chép tham số (\texttt{copyout}) đều do kernel làm qua địa chỉ vật lý, không đi qua page table này.

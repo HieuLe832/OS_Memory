@@ -1,64 +1,11 @@
 % sections/42-exec-print.tex
 % Vai C - Bài 2: Cơ chế in page table khi exec theo yêu cầu người dùng
 
-\subsubsection{Mục tiêu và bài toán đặt ra}
-Theo yêu cầu của đề tài, hệ thống phải cho phép người dùng chủ động \textbf{lựa chọn} in cấu trúc bảng phân trang của một tiến trình khi thực hiện \texttt{exec()}. Trong khi đó, các lệnh gọi \texttt{exec()} thông thường của hệ điều hành (như tiến trình \texttt{init}, trình bao \texttt{sh}, hay các tiện ích tiêu chuẩn) phải diễn ra bình thường và hoàn toàn không in bảng trang ra giao diện dòng lệnh.
-
-\subsubsection{Kiến trúc giải pháp}
-Để đạt được sự phân tách rõ ràng và không làm biến đổi giao diện tiêu chuẩn của các hàm hệ thống, giải pháp gồm 3 thành phần chính:
-
+Đề yêu cầu người dùng chọn được việc in page table của một chương trình khi nó được \texttt{exec}, còn \texttt{exec} bình thường vẫn chạy như cũ và không in gì. Cơ chế của nhóm gồm bốn phần:
 \begin{enumerate}[1.]
-    \item \textbf{Cờ điều khiển trong PCB (\texttt{struct proc}):} 
-    Bổ sung trường \texttt{int printpgtbl;} vào cấu trúc \texttt{struct proc} (\texttt{kernel/proc.h}). 
-    Trong hàm \texttt{freeproc()} (\texttt{kernel/proc.c}), trường này luôn được thiết lập lại về 0 (\texttt{p->printpgtbl = 0;}) để đảm bảo rằng khi một slot tiến trình được cấp phát lại, cờ luôn khởi tạo ở trạng thái tắt. Đồng thời, hàm \texttt{fork()} không sao chép trường này sang tiến trình con.
-
-    \item \textbf{System call \texttt{pgprint(int on)} (mã syscall 36):}
-    Cho phép một tiến trình người dùng tự bật (\texttt{on != 0}) hoặc tắt (\texttt{on == 0}) cờ in bảng trang của chính nó:
-    \begin{itemize}
-        \item Khai báo số hiệu syscall trong \texttt{kernel/syscall.h}: \texttt{\#define SYS\_pgprint 36}.
-        \item Cài đặt hàm \texttt{sys\_pgprint()} trong \texttt{kernel/sysproc.c}: đọc tham số nguyên thứ nhất thông qua \texttt{argint(0, \&on)} và cập nhật trực tiếp vào \texttt{myproc()->printpgtbl}.
-        \item Đăng ký các bảng điều phối trong \texttt{kernel/syscall.c}, \texttt{user/user.h}, và tạo stub hợp ngữ tự động trong \texttt{user/usys.pl}.
-    \end{itemize}
-
-    \item \textbf{Điểm kích hoạt trong \texttt{kernel/exec.c}:}
-    Trong hàm \texttt{exec()}, ngay sau khi hệ thống hoàn tất nạp các segment ELF, hoán đổi bảng trang mới và giải phóng bảng trang cũ (\texttt{proc\_freepagetable(oldpagetable, oldsz)}), ta tiến hành kiểm tra cờ:
-    \begin{itemize}
-        \item Nếu \texttt{p->printpgtbl} khác 0, kernel thực hiện xóa cờ về 0 (\emph{cơ chế one-shot}) rồi gọi \texttt{vmprint(p->pagetable)}.
-        \item Vị trí này nằm ngay trước lệnh \texttt{return argc;}, tức là bước cuối cùng trước khi tiến trình nhảy vào không gian người dùng.
-    \end{itemize}
-
-    \item \textbf{Chương trình tiện ích người dùng \texttt{user/pgprint.c}:}
-    Được viết ở user space với cú pháp: \texttt{pgprint <chương\_trình> [tham\_số...]}. Chương trình gọi \texttt{pgprint(1)} để đánh dấu cờ trong PCB của chính nó, sau đó gọi hàm tiêu chuẩn \texttt{exec(argv[1], \&argv[1])}. Khi \texttt{exec()} thành công, hình ảnh chương trình mục tiêu được nạp đè lên và bảng trang mới sẽ được kernel in tự động.
+    \item \textbf{Cờ trong \texttt{struct proc}:} trường \texttt{printpgtbl} (\texttt{kernel/proc.h}). \texttt{freeproc()} đặt lại cờ về 0; \texttt{fork()} không chép cờ sang process con.
+    \item \textbf{System call \texttt{pgprint(int on)}} (số 36): \texttt{sys\_pgprint()} trong \texttt{kernel/sysproc.c} đặt cờ của process đang gọi theo \texttt{on}. Phần đăng ký giống các system call khác (\texttt{syscall.h}, \texttt{syscall.c}, \texttt{user.h}, \texttt{usys.pl}).
+    \item \textbf{Trong \texttt{exec()}} (\texttt{kernel/exec.c}), ngay trước \texttt{return argc} như đề gợi ý: nếu cờ đang bật thì xóa cờ rồi gọi \texttt{vmprint(p->pagetable)}. Lúc này page table mới đã thay page table cũ.
+    \item \textbf{Chương trình \texttt{pgprint}} (\texttt{user/pgprint.c}): \texttt{pgprint prog [args...]} gọi \texttt{pgprint(1)} rồi \texttt{exec(prog, args)}, nên page table của \texttt{prog} được in ra trước khi \texttt{prog} chạy.
 \end{enumerate}
-
-\subsubsection{Các quyết định thiết kế và so sánh giải pháp}
-Bảng~\ref{tab:design-exec} tổng hợp các lựa chọn kỹ thuật đã được áp dụng nhằm đảm bảo tính đúng đắn, an toàn và cô lập của hệ thống.
-
-\begin{table}[H]
-\centering
-\small
-\renewcommand{\arraystretch}{1.2}
-\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\bfseries}m{4.2cm}|>{\raggedright\arraybackslash}X|}
-\hline
-\textbf{Lựa chọn thiết kế} & \centering\textbf{Lý do và Đánh giá kỹ thuật} \arraybackslash \\ \hline
-In sau bước commit hình ảnh trong \texttt{exec()} & 
-Chỉ tại thời điểm này \texttt{p->pagetable} mới chính thức trỏ đến bảng trang mới của chương trình mục tiêu. Nếu in ở đầu \texttt{exec()}, bảng trang in ra sẽ là của chương trình gọi (\texttt{pgprint}). Hơn nữa, nếu quá trình đọc tệp ELF hoặc cấp phát bộ nhớ thất bại (\texttt{goto bad}), hệ thống sẽ không in rác bảng trang lỗi. \\ \hline
-
-Cơ chế cờ dùng một lần (\emph{one-shot flag}) & 
-Cờ được xóa ngay khi chuẩn bị gọi \texttt{vmprint}. Nhờ đó, nếu chương trình mới tiếp tục gọi các lệnh \texttt{exec()} khác trong suốt vòng đời của nó, bảng trang sẽ không bị in lặp lại. \\ \hline
-
-Không sao chép cờ trong \texttt{fork()} & 
-Khi chạy \texttt{pgprint sh}, chỉ có bảng phân trang của \texttt{sh} được in ra một lần duy nhất; mọi lệnh do người dùng gõ trong shell con sau đó sẽ chạy bình thường, không in bảng trang. Quyết định này khác với \texttt{trace} (vốn muốn tiến trình con kế thừa mặt nạ). \\ \hline
-
-Tách biệt syscall thay vì sửa chữ ký \texttt{exec()} & 
-Không thay đổi prototype chuẩn POSIX của hàm \texttt{exec(path, argv)}. Mọi chương trình sẵn có trong xv6 không cần biên dịch lại và không phát sinh rủi ro tương thích ngược. \\ \hline
-\end{tabularx}
-\caption{Các quyết định thiết kế cho cơ chế in bảng trang khi \texttt{exec}}
-\label{tab:design-exec}
-\end{table}
-
-\noindent\textbf{Các phương án khác đã cân nhắc:}
-\begin{itemize}
-    \item \emph{Chỉ in khi $\texttt{p->pid} == 1$ (cách tiếp cận của bài lab MIT gốc):} Chỉ in được tiến trình khởi động đầu tiên, người dùng không thể chọn in các chương trình bất kỳ theo yêu cầu của đề tài.
-    \item \emph{Xây dựng system call mới \texttt{execprint(path, argv)}:} Cách này đòi hỏi phải sao chép lại toàn bộ logic phức tạp trong \texttt{sys\_exec()} (đọc đường dẫn, mảng tham số từ không gian người dùng vào kernel), gây lãng phí bộ nhớ kernel và khó bảo trì.
-\end{itemize}
+Các chương trình khác không gọi \texttt{pgprint(1)} nên cờ luôn bằng 0, \texttt{exec} của chúng không in gì.

@@ -1,54 +1,21 @@
 % sections/82-kiemthu-vmprint.tex
 % Vai C - Bài 2: Kết quả kiểm thử vmprint
 
-Để kiểm tra tính toàn vẹn và độ tin cậy của hàm \texttt{vmprint()} cũng như cơ chế kích hoạt thông qua \texttt{pgprint}, nhóm đã thiết kế và thực nghiệm các kịch bản kiểm thử bao phủ toàn bộ các trường hợp sử dụng bình thường, biên và ngoại lệ.
-
-\subsubsection{Các kịch bản kiểm thử và kết quả quan sát}
-Bảng~\ref{tab:test-vmprint} trình bày chi tiết các kịch bản kiểm thử đã thực hiện trên môi trường xv6 thực tế:
-
 \begin{table}[H]
 \centering
 \small
 \renewcommand{\arraystretch}{1.2}
-\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\ttfamily}m{4.3cm}|>{\raggedright\arraybackslash}X|>{\centering\arraybackslash}m{2.2cm}|}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\ttfamily}m{4cm}|>{\raggedright\arraybackslash}X|>{\centering\arraybackslash}m{1.3cm}|}
 \hline
-\textbf{\textrm{Lệnh thực thi}} & \centering\textbf{Hành vi kỳ vọng và Kết quả thực tế} \arraybackslash & \textbf{\textrm{Đánh giá}} \\ \hline
-
-pgprint echo hi & 
-Kernel in chính xác cấu trúc bảng phân trang Sv39 của tiến trình \texttt{echo} gồm 6 trang lá hợp lệ, sau đó tiến trình \texttt{echo} chạy bình thường và in chuỗi \texttt{hi}. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-echo hi & 
-Tiến trình \texttt{echo} thực thi bình thường và in \texttt{hi}; hoàn toàn không có bất kỳ dòng in bảng trang nào xuất hiện trên console. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-pgprint sh \newline
-(sau đó gõ \texttt{echo nested}) & 
-Bảng phân trang của tiến trình \texttt{sh} được in ra một lần duy nhất lúc khởi chạy. Lệnh \texttt{echo nested} thực thi bên trong shell con diễn ra bình thường và không in bảng trang (chứng minh tính chất cờ không bị kế thừa qua \texttt{fork}). & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-So sánh cấu trúc: \newline
-\texttt{pgprint sh} vs \newline
-\texttt{pgprint echo hi} & 
-Bảng trang của \texttt{sh} phản ánh chính xác cấu trúc bộ nhớ lớn hơn của một chương trình phức tạp: Text segment chiếm 2 trang ($L_0 = 0$ và $1$), Data segment nằm ở trang 2 ($L_0 = 2$), Guard page nằm ở trang 3 ($L_0 = 3$), và User stack nằm ở trang 4 ($L_0 = 4$). & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-pgprint nosuchprog & 
-Chương trình \texttt{pgprint} phát hiện lệnh \texttt{exec()} thất bại, in thông báo lỗi \texttt{pgprint: exec nosuchprog failed}; kernel không kích hoạt in bảng trang rác. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-pgprint & 
-Chạy \texttt{pgprint} không có đối số: chương trình lập tức bắt lỗi thiếu tham số và in hướng dẫn cú pháp \texttt{usage: pgprint program [args...]}. & 
-\textbf{ĐẠT (PASS)} \\ \hline
+\textbf{\textrm{Lệnh}} & \centering\textbf{Kết quả mong đợi} \arraybackslash & \textbf{Kết quả} \\ \hline
+pgprint echo hi & In page table của \texttt{echo} (6 trang lá, mục 4.3), sau đó in \texttt{hi}. & PASS \\ \hline
+echo hi & Chỉ in \texttt{hi}, không in page table. & PASS \\ \hline
+pgprint sh \newline rồi gõ \texttt{echo nested} & Page table của \texttt{sh} được in một lần: code 2 trang ($L_0$ = 0, 1), data ($L_0$ = 2), guard page (3), stack (4). Lệnh \texttt{echo nested} chạy bình thường, không in page table. & PASS \\ \hline
+pgprint nosuchprog & In \texttt{pgprint: exec nosuchprog failed}, không in page table. & PASS \\ \hline
+pgprint & In \texttt{usage: pgprint program [args...]}. & PASS \\ \hline
 \end{tabularx}
-\caption{Bảng kết quả các kịch bản kiểm thử tính năng in bảng phân trang}
+\caption{Các kịch bản kiểm thử in page table}
 \label{tab:test-vmprint}
 \end{table}
 
-\subsubsection{Đánh giá tính đúng đắn và độ bền vững}
-Các kết quả kiểm thử trên chứng minh rằng:
-\begin{itemize}
-    \item Cơ chế in bảng phân trang hoạt động hoàn toàn chính xác theo yêu cầu người dùng, tách biệt độc lập giữa các tiến trình.
-    \item Hệ thống không gặp lỗi rò rỉ bộ nhớ hoặc lỗi truy cập con trỏ hoang khi duyệt cây phân cấp.
-    \item Lệnh kiểm thử toàn diện của hệ thống (\texttt{usertests -q}) tiếp tục vượt qua tất cả các bài kiểm tra (\emph{ALL TESTS PASSED}), chứng minh việc can thiệp vào \texttt{exec()} và cấu trúc \texttt{struct proc} không gây ra bất kỳ tác dụng phụ nào đến độ ổn định của hệ điều hành xv6.
-\end{itemize}
+Sau khi thêm cơ chế này, \texttt{usertests -q} vẫn cho kết quả \texttt{ALL TESTS PASSED}.

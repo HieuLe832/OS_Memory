@@ -1,12 +1,12 @@
 % sections/7-thietke-C.tex
 % Vai C - Bài 2: Lựa chọn thiết kế (chỉ chứa các dòng \item)
 
-\item \textbf{Cơ chế kích hoạt in thông qua cờ tiến trình và syscall độc lập \texttt{pgprint}:} Thay vì thay đổi nguyên mẫu hàm hoặc hành vi tiêu chuẩn của \texttt{exec()}, thiết kế sử dụng syscall riêng \texttt{pgprint(int on)} để đặt cờ \texttt{printpgtbl} trong \texttt{struct proc}. Quyết định này giúp bảo toàn tuyệt đối tính tương thích POSIX của \texttt{exec()}, không làm ảnh hưởng tới các chương trình sẵn có trong hệ điều hành.
+\item \textbf{Dùng một system call riêng để bật cờ, không sửa \texttt{exec}:} \texttt{exec} giữ nguyên giao diện nên mọi chương trình có sẵn chạy như cũ. Cách khác là thêm một system call \texttt{exec} thứ hai có in page table, nhưng phải lặp lại phần đọc đường dẫn và \texttt{argv} của \texttt{sys\_exec()}.
 
-\item \textbf{Vị trí kích hoạt in đặt sau giai đoạn commit hình ảnh trong \texttt{exec()}:} Việc gọi \texttt{vmprint(p->pagetable)} được thực hiện ngay sau khi giải phóng bảng trang cũ và gán bảng trang mới, trước lệnh \texttt{return argc}. Điều này đảm bảo bảng trang in ra thực sự đại diện cho không gian nhớ của chương trình mục tiêu, đồng thời nếu quá trình nạp tệp ELF thất bại (\texttt{goto bad}), hệ thống tuyệt đối không in ra thông tin rác.
+\item \textbf{In ở cuối \texttt{exec()}:} Chỉ lúc này \texttt{p->pagetable} mới là page table của chương trình mới; nếu \texttt{exec} lỗi giữa chừng thì không in gì.
 
-\item \textbf{Cơ chế cờ dùng một lần (\emph{one-shot flag}):} Cờ \texttt{printpgtbl} được kernel tự động xóa về 0 ngay trước khi in. Thiết kế này đảm bảo tính tinh gọn: chỉ in đúng một lần cho chương trình được gọi; nếu chương trình đó tiếp tục gọi \texttt{exec()} trong suốt vòng đời của mình thì bảng trang sẽ không bị in lặp lại ngoài mong muốn.
+\item \textbf{Cờ dùng một lần:} Cờ được xóa ngay khi in, nên nếu chương trình mới lại gọi \texttt{exec} thì không in lần nữa.
 
-\item \textbf{Không kế thừa cờ in qua \texttt{fork()}:} Hàm \texttt{fork()} không sao chép trường \texttt{printpgtbl} sang tiến trình con, và \texttt{freeproc()} luôn đặt lại cờ về 0. Lựa chọn này ngăn ngừa hiện tượng rò rỉ trạng thái in: khi chạy \texttt{pgprint sh}, chỉ có tiến trình shell được in bảng trang, còn các câu lệnh người dùng gõ trong phiên shell con vẫn hoạt động bình thường mà không bị in bảng trang.
+\item \textbf{Cờ không được kế thừa qua \texttt{fork()}:} Chạy \texttt{pgprint sh} chỉ in page table của \texttt{sh}; các lệnh gõ trong shell đó chạy bình thường.
 
-\item \textbf{Duyệt đệ quy theo thuộc tính quyền thay vì giới hạn độ sâu cố định:} Hàm \texttt{vmprintwalk()} nhận diện mục từ trỏ xuống bảng trang cấp dưới dựa trên điều kiện cả 3 bit $R, W, X$ đều bằng 0 (tuân thủ chuẩn RISC-V Sv39). Cách thiết kế này tổng quát và tương thích tốt hơn việc kiểm tra $\text{depth} < 3$, cho phép hỗ trợ mở rộng tự nhiên khi hệ điều hành sử dụng superpage (trang lá ở cấp 1).
+\item \textbf{Nhận biết PTE trỏ tới page table cấp dưới bằng R = W = X = 0, không dựa vào độ sâu:} Giống \texttt{freewalk()}, và vẫn đúng nếu sau này có superpage (PTE lá ở cấp 1 hoặc 2).
