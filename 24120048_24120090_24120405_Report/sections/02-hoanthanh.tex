@@ -1,0 +1,50 @@
+% sections/02-hoanthanh.tex
+% Vai B: Mức độ hoàn thành
+
+Nhóm hoàn thành toàn bộ yêu cầu của cả ba bài. Bảng~\ref{tab:hoanthanh} liệt kê từng yêu cầu của đề, mức độ hoàn thành và cách kiểm chứng. Các kết quả được chạy lại trên bản code cuối cùng của nhánh \texttt{pgtbl}, sau khi đã gộp code của cả ba người.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{|c|>{\raggedright\arraybackslash}X|>{\centering\arraybackslash}m{1.7cm}|>{\raggedright\arraybackslash}m{5.2cm}|}
+\hline
+\textbf{Bài} & \centering\textbf{Yêu cầu} \arraybackslash & \textbf{Hoàn thành} & \centering\textbf{Kiểm chứng} \arraybackslash \\ \hline
+
+\multirow{2}{*}{\shortstack{1\\(2đ)}} &
+Thêm số byte bộ nhớ vật lý trống (\texttt{freemem}) vào system call \texttt{sysinfo} &
+100\% &
+Mục 3 \\ \cline{2-4}
+& Kiểm thử \texttt{freemem} &
+100\% &
+\texttt{sysinfotest 18}: 13/13 PASS \\ \hline
+
+\multirow{3}{*}{\shortstack{2\\(4đ)}} &
+Cài đặt \texttt{vmprint()} in page table theo đúng định dạng của đề &
+100\% &
+Mục 4.1 \\ \cline{2-4}
+& Cơ chế để người dùng chọn in page table khi \texttt{exec}, không ảnh hưởng \texttt{exec} bình thường &
+100\% &
+\texttt{pgprint echo hi} in page table, \texttt{echo hi} không in (mục 4.2, 8.2) \\ \cline{2-4}
+& Giải thích các trang lá trong kết quả \texttt{vmprint} &
+100\% &
+Mục 4.3 \\ \hline
+
+\multirow{3}{*}{\shortstack{3\\(4đ)}} &
+Định nghĩa bit \texttt{PTE\_A}, kiểm soát việc bật và xóa bit &
+100\% &
+Mục 5.2 \\ \cline{2-4}
+& Cài đặt system call \texttt{pgaccess} &
+100\% &
+Mục 5.1 \\ \cline{2-4}
+& Viết chương trình kiểm thử \texttt{pgaccess} &
+100\% &
+\texttt{pgaccesstest}: 26/26 PASS (mục 8.3) \\ \hline
+
+\multicolumn{2}{|l|}{Không làm hỏng các phần khác của xv6} &
+100\% &
+\texttt{sysinfotest}: 131/131 PASS; \texttt{usertests -q}: ALL TESTS PASSED \\ \hline
+\end{tabularx}
+\caption{Mức độ hoàn thành các yêu cầu của đề}
+\label{tab:hoanthanh}
+\end{table}

@@ -1,0 +1,88 @@
+% sections/81-kiemthu-sysinfo.tex
+% Vai B - Bài 1: Kết quả kiểm thử sysinfo với freemem
+
+Nhóm thêm test thứ 18, \texttt{test\_freemem}, vào chương trình \texttt{user/sysinfotest.c} có sẵn từ Lab1. Test chụp hai lần kết quả \texttt{sysinfo} (trước và sau một thao tác), rồi tính số trang đã dùng bằng $(\texttt{freemem}_{\text{trước}} - \texttt{freemem}_{\text{sau}}) / \texttt{PGSIZE}$. Giá trị 0 nghĩa là bộ nhớ đã được trả lại đủ. Chạy riêng test này bằng lệnh \texttt{sysinfotest 18}.
+
+\subsubsection{Các kịch bản kiểm thử}
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}m{4.6cm}|>{\raggedright\arraybackslash}X|>{\centering\arraybackslash}m{1.6cm}|}
+\hline
+\textbf{Thao tác} & \centering\textbf{Kỳ vọng và lý do} \arraybackslash & \textbf{Kết quả} \\ \hline
+
+Đọc \texttt{freemem} lúc bắt đầu &
+$\texttt{freemem} > 0$, chia hết cho \texttt{PGSIZE} và $\le$ 128MB (\texttt{PHYSTOP - KERNBASE}), vì bộ nhớ được đếm theo trang và RAM của QEMU là 128MB. &
+PASS \\ \hline
+
+\texttt{sbrk(PGSIZE)} rồi \texttt{sbrk(-PGSIZE)} &
+Dùng đúng 1 trang, sau đó trả về 0. Heap lúc này còn nằm trong vùng 2MB đầu, đã có sẵn trang page table cấp 0, nên không phải cấp thêm trang page table. &
+PASS \\ \hline
+
+\texttt{sbrk(10*PGSIZE)} rồi trả lại &
+Dùng đúng 10 trang, sau đó trả về 0. &
+PASS \\ \hline
+
+Gọi \texttt{sysinfo} hai lần liên tiếp &
+Chênh lệch 0 trang: bản thân \texttt{sysinfo} không cấp phát bộ nhớ. &
+PASS \\ \hline
+
+\texttt{fork()} một process con &
+Dùng ít nhất số trang của process cha cộng 1 trang trapframe, vì \texttt{uvmcopy} chép mọi trang của cha sang con. &
+PASS \\ \hline
+
+Process con thoát, cha \texttt{wait()} &
+Trở về 0: toàn bộ bộ nhớ của con, kể cả các trang page table, được trả lại. &
+PASS \\ \hline
+
+Process con gọi \texttt{sbrk(PGSIZE)} tới khi lỗi &
+Khi \texttt{sbrk} thất bại, con thấy \texttt{freemem} bằng 0, hoặc đúng 1 trang (xem giải thích bên dưới). &
+PASS \\ \hline
+
+Process con hết bộ nhớ thoát &
+Trở về 0: hết bộ nhớ không làm mất trang nào. &
+PASS \\ \hline
+\end{tabularx}
+\caption{Các kịch bản của test \texttt{freemem} (test 18 trong \texttt{sysinfotest})}
+\label{tab:test-freemem}
+\end{table}
+
+\subsubsection{Kết quả chạy thực tế}
+Kết quả khi chạy trên xv6 (QEMU, 3 CPU):
+
+\begin{lstlisting}[style=ketqua]
+$ sysinfotest 18
+sysinfotest: start
+
+== test 18: freemem: sbrk, fork, out of memory ==
+  freemem = 133156864 bytes (32509 pages)
+  [PASS] freemem > 0
+  [PASS] freemem % PGSIZE (counted in whole pages) = 0
+  [PASS] freemem <= PHYSTOP - KERNBASE (128MB of RAM)
+  [PASS] pages used by sbrk(PGSIZE) = 1
+  [PASS] pages used after sbrk(-PGSIZE) = 0
+  [PASS] pages used by sbrk(10 * PGSIZE) = 10
+  [PASS] pages used after sbrk(-10 * PGSIZE) = 0
+  [PASS] sysinfo() itself allocates nothing = 0
+  [PASS] fork uses at least the parent's pages + 1 trapframe
+  fork used 33 pages for a parent of 27 pages
+  [PASS] pages used after the child exits = 0
+  [PASS] child that used up memory sees freemem 0 (or 1 page) = 0
+  [PASS] pages used after that child exits = 0
+  [PASS] cleanup: nfile and nproc back to the values before the test
+
+sysinfotest: 13 passed, 0 failed
+sysinfotest: OK
+\end{lstlisting}
+
+Chạy \texttt{sysinfotest} không có đối số (cả 18 test, gồm 17 test của Lab1 và test \texttt{freemem}) cho kết quả \texttt{131 passed, 0 failed}. Như vậy việc thêm trường \texttt{freemem} vào đầu \texttt{struct sysinfo} không làm hỏng phần \texttt{nfile}, \texttt{files[]}, \texttt{nproc}, \texttt{procs[]} của Lab1.
+
+\subsubsection{Giải thích các con số}
+\begin{itemize}
+    \item \textbf{32509 trang trống ($\approx$127MB thay vì 128MB = 32768 trang).} Phần đầu RAM bị code và data của kernel chiếm (tới ký hiệu \texttt{end}), nên \texttt{kinit()} không đưa phần đó vào danh sách trống. Ngoài ra một số trang đã được cấp: page table của kernel, kernel stack của 64 process, và bộ nhớ của \texttt{init}, \texttt{sh} và chính \texttt{sysinfotest}.
+    \item \textbf{\texttt{fork} dùng 33 trang khi process cha có 27 trang.} Gồm 27 trang được \texttt{uvmcopy} chép sang, 1 trang trapframe, và 5 trang page table: trang gốc, 2 trang (cấp 1 và cấp 0) cho vùng địa chỉ thấp chứa code, data, stack, heap, và 2 trang cho vùng trampoline/trapframe ở đỉnh không gian địa chỉ. Tổng $27 + 1 + 5 = 33$. Kernel stack không được tính vì đã cấp sẵn từ lúc khởi động (\texttt{proc\_mapstacks}).
+    \item \textbf{Hết bộ nhớ nhưng \texttt{freemem} có thể còn 1 trang.} \texttt{uvmalloc} lấy trang dữ liệu bằng \texttt{kalloc} trước, sau đó \texttt{mappages} có thể phải \texttt{kalloc} thêm một trang page table cấp 0. Nếu lần thứ hai thất bại, \texttt{uvmalloc} trả trang dữ liệu vừa lấy về danh sách, nên còn đúng 1 trang trống. Vì vậy test chấp nhận cả hai giá trị.
+    \item \textbf{\texttt{sbrk(-n)} trả về đúng 0 trang.} Các trang page table cấp 0 đã cấp cho heap không được giải phóng khi heap co lại (chỉ giải phóng khi process thoát, trong \texttt{freewalk}). Test vẫn ra 0 vì heap của \texttt{sysinfotest} nhỏ, không vượt qua mốc 2MB nên không cần trang page table mới.
+\end{itemize}

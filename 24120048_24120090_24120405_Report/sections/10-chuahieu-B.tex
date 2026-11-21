@@ -1,0 +1,6 @@
+% sections/10-chuahieu-B.tex
+% Vai B - Bài 1: Những khái niệm chưa hiểu rõ (chỉ chứa các dòng \item)
+
+\item \textbf{Đếm bộ nhớ trống khi bộ cấp phát có nhiều danh sách:} xv6 dùng một danh sách trang trống chung với một lock duy nhất, nên lấy được số trang trống tại một thời điểm khá dễ. Các hệ điều hành lớn như Linux chia bộ nhớ trống thành nhiều danh sách theo CPU và theo vùng nhớ (buddy allocator, per-CPU page lists) để giảm tranh chấp lock. Nhóm chưa rõ khi đó hệ điều hành đếm tổng bộ nhớ trống thế nào: phải khóa hết các danh sách cùng lúc, hay chấp nhận một con số gần đúng được cập nhật dần, và sai số của cách gần đúng lớn tới mức nào.
+
+\item \textbf{Ý nghĩa của ``bộ nhớ trống'' trong hệ điều hành thật:} Trong xv6, \texttt{freemem} đơn giản là số trang nằm trên danh sách trống, vì xv6 không dùng phần RAM thừa vào việc gì khác. Linux lại phân biệt \texttt{MemFree} (trang hoàn toàn chưa dùng) với \texttt{MemAvailable} (ước lượng lượng bộ nhớ có thể lấy lại, gồm cả page cache và các vùng có thể thu hồi). Nhóm muốn tìm hiểu thêm vì sao một hệ thống khỏe thường có \texttt{MemFree} rất thấp, và \texttt{MemAvailable} được ước lượng theo cách nào.
