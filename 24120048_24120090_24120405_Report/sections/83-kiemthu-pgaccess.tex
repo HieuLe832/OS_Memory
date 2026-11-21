@@ -1,130 +1,31 @@
 % sections/83-kiemthu-pgaccess.tex
 % Vai A - Bài 3: Kết quả kiểm thử pgaccess
 
-Do mã nguồn gốc của phân nhánh MIT 2024 không có sẵn hàm kiểm thử \texttt{pgaccess\_test} trong tệp \texttt{user/pgtbltest.c}, nhóm đã chủ động thiết kế và xây dựng một chương trình kiểm thử chuyên biệt và toàn diện tại \texttt{user/pgaccesstest.c}. Bộ kiểm thử gồm 13 bài kiểm tra độc lập với 26 điều kiện khẳng định (\emph{assertions}), bao phủ trọn vẹn từ các chức năng cơ bản, điều kiện biên của bảng phân trang, cho đến các trường hợp dị thường và đặc tính kiến trúc sâu trong nhân hệ điều hành.
-
-\subsubsection{Chi tiết các kịch bản kiểm thử}
-Bảng~\ref{tab:test-pgaccess} trình bày chi tiết mục đích, hành vi kỳ vọng và kết quả kiểm thử thực tế của từng kịch bản trong \texttt{pgaccesstest}:
+\texttt{user/pgtbltest.c} có sẵn trong mã nguồn không có hàm \texttt{pgaccess\_test()} mà đề nhắc tới, nên nhóm tự viết chương trình \texttt{user/pgaccesstest.c} gồm 13 kịch bản (Bảng~\ref{tab:test-pgaccess}).
 
 \begin{table}[H]
 \centering
 \small
 \renewcommand{\arraystretch}{1.15}
-\begin{tabularx}{\textwidth}{|c|>{\raggedright\arraybackslash\ttfamily}m{3.2cm}|>{\raggedright\arraybackslash}X|>{\centering\arraybackslash}m{2.1cm}|}
+\begin{tabularx}{\textwidth}{|c|>{\raggedright\arraybackslash\ttfamily}m{3.3cm}|>{\raggedright\arraybackslash}X|>{\centering\arraybackslash}m{1.3cm}|}
 \hline
-\textbf{\textrm{STT}} & \textbf{\textrm{Kịch bản kiểm thử}} & \centering\textbf{Mô tả chi tiết và Hành vi kỳ vọng} \arraybackslash & \textbf{\textrm{Đánh giá}} \\ \hline
-
-1 & test\_fresh & 
-Cấp phát 8 trang mới bằng \texttt{sbrk()}. Do \texttt{uvmalloc()} khởi tạo các trang thông qua địa chỉ vật lý của nhân, các PTE người dùng chưa từng được sử dụng. Kỳ vọng: \texttt{mask == 0}. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-2 & test\_basic \newline (MIT scenario) & 
-Cấp phát 32 trang bằng \texttt{malloc()}, truy cập ghi dữ liệu vào các trang 1, 2 và 30. Gọi \texttt{pgaccess}: lần đầu kỳ vọng nhận đúng các bit 1, 2, 30; lần thứ hai kiểm tra ngay sau đó kỳ vọng nhận \texttt{mask == 0} (chứng minh bit đã được xóa sạch sau khi báo cáo). & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-3 & test\_read\_write & 
-Kiểm tra tính chất kích hoạt của phần cứng: chỉ thực hiện đọc dữ liệu ở trang 1 và chỉ ghi dữ liệu ở trang 3. Kỳ vọng: cả hai thao tác đọc và ghi đều kích hoạt phần cứng bật bit \texttt{PTE\_A} (kết quả bit 1 và bit 3 cùng bật). & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-4 & test\_boundary & 
-Truy cập tại biên trang cực hạn: ghi vào byte cuối cùng của trang 1 (\texttt{2*PGSIZE - 1}) và byte đầu tiên của trang 2 (\texttt{2*PGSIZE}). Kỳ vọng: hệ thống nhận diện chính xác hai trang biên, bật bit 1 và 2. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-5 & test\_64 & 
-Kiểm tra giới hạn trên tối đa: quét 64 trang liên tiếp, truy cập trang đầu (trang 0) và trang cuối cùng (trang 63). Kỳ vọng: nhận diện chính xác bit $2^0$ và bit có trọng số cao nhất $2^{63}$. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-6 & test\_mask\_size & 
-Kiểm tra an toàn kích thước ghi: cấp buffer 4 byte đặt sẵn giá trị \texttt{0xAA}, quét $\text{len} = 9$ trang (chạm trang 0 và trang 8). Kỳ vọng: kernel chỉ ghi đúng $\lceil 9/8 \rceil = 2$ byte đầu; hai byte cuối hoàn toàn không bị ghi đè và vẫn giữ nguyên giá trị \texttt{0xAA}. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-7 & test\_unaligned & 
-Truyền địa chỉ cơ sở không chia hết cho kích thước trang: $\text{base} = \text{buf} + 100$ và ghi vào trang chứa địa chỉ đó. Kỳ vọng: kernel tự động làm tròn địa chỉ xuống đầu trang và ghi nhận chính xác bit 0. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-8 & test\_unmapped & 
-Quét một dải địa chỉ kéo dài vượt qua đỉnh heap hiện tại (chứa các trang chưa được ánh xạ trong bảng trang). Kỳ vọng: kernel trả về bit 0 cho các trang chưa ánh xạ mà không phát sinh lỗi. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-9 & test\_kernel\_only & 
-Quét các trang bảo vệ đặc quyền của kernel mà người dùng không có quyền truy cập như guard page của stack, trapframe và trampoline. Kỳ vọng: hàm \texttt{userpte()} lọc bỏ các trang thiếu cờ \texttt{PTE\_U}, trả về 0 an toàn. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-10 & test\_text\_stack & 
-Kiểm tra trang văn bản chứa mã lệnh đang chạy và trang ngăn xếp chứa biến cục bộ. Kỳ vọng: thao tác nạp lệnh của CPU (\emph{Instruction Fetch}) và thao tác ghi biến cục bộ đều kích hoạt bật bit \texttt{PTE\_A}. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-11 & test\_badargs & 
-Kiểm tra đối số dị thường: $\text{len} = 0, -1, 65$; địa chỉ $\text{base} \ge \text{MAXVA}$; dải nhớ vượt ngưỡng $\text{MAXVA}$; con trỏ \texttt{mask} không hợp lệ hoặc trỏ vào trapframe. Kỳ vọng: kernel trả về $-1$; một cuộc gọi lỗi không làm mất đi các cờ truy cập đã tồn tại trước đó. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-12 & test\_fork & 
-Kiểm tra tính cô lập bảng phân trang giữa các tiến trình qua \texttt{fork()}: tiến trình con chạm vào trang 3. Kỳ vọng: tiến trình con nhìn thấy bit 3, trong khi tiến trình cha không bị ảnh hưởng. & 
-\textbf{ĐẠT (PASS)} \\ \hline
-
-13 & test\_syscall\_write & 
-Tiến trình gọi \texttt{read()} từ pipe để kernel nạp dữ liệu vào trang 1 thông qua \texttt{copyout()}. Kỳ vọng: hàm \texttt{pgaccess} trả về bit 0, chứng minh kernel ghi qua địa chỉ vật lý không kích hoạt bit \texttt{PTE\_A} trên PTE của tiến trình người dùng. & 
-\textbf{ĐẠT (PASS)} \\ \hline
+\textbf{STT} & \textbf{\textrm{Test}} & \centering\textbf{Thao tác và kết quả mong đợi} \arraybackslash & \textbf{Kết quả} \\ \hline
+1 & test\_fresh & 8 trang mới cấp bằng \texttt{sbrk()} $\to$ \texttt{mask} bằng 0. & PASS \\ \hline
+2 & test\_basic & Giống \texttt{pgaccess\_test()}: \texttt{malloc} 32 trang, ghi trang 1, 2, 30 $\to$ đúng 3 bit đó; gọi lần hai $\to$ 0. & PASS \\ \hline
+3 & test\_read\_write & Chỉ đọc trang 1, chỉ ghi trang 3 $\to$ bit 1 và 3. & PASS \\ \hline
+4 & test\_boundary & Byte cuối trang 1 và byte đầu trang 2 $\to$ bit 1 và 2. & PASS \\ \hline
+5 & test\_64 & Quét 64 trang, chạm trang 0 và 63 $\to$ bit 0 và 63. & PASS \\ \hline
+6 & test\_mask\_size & \texttt{len} = 9, bộ đệm 4 byte đặt sẵn \texttt{0xAA} $\to$ chỉ 2 byte đầu bị ghi. & PASS \\ \hline
+7 & test\_unaligned & \texttt{base} = \texttt{buf + 100} $\to$ làm tròn xuống, bit 0. & PASS \\ \hline
+8 & test\_unmapped & Dải vượt đỉnh heap $\to$ các trang chưa ánh xạ là 0. & PASS \\ \hline
+9 & test\_kernel\_only & Guard page, trapframe, trampoline (không có \texttt{PTE\_U}) $\to$ 0. & PASS \\ \hline
+10 & test\_text\_stack & Trang code đang chạy và trang stack vừa ghi biến cục bộ $\to$ bit bật. & PASS \\ \hline
+11 & test\_badargs & \texttt{len} = 0, $-1$, 65; \texttt{base} $\ge$ \texttt{MAXVA}; dải vượt \texttt{MAXVA}; \texttt{mask} trỏ vào trang chỉ đọc, vượt \texttt{MAXVA} hoặc trapframe $\to$ $-1$. Lời gọi lỗi không xóa bit nào. & PASS \\ \hline
+12 & test\_fork & Process con ghi trang 3 $\to$ con thấy bit 3, cha không thấy. & PASS \\ \hline
+13 & test\_syscall\_write & \texttt{read()} từ pipe ghi vào trang 1 $\to$ bit 0 vì kernel ghi qua địa chỉ vật lý (mục 5.2). Chỉ in thông tin, không tính điểm. & INFO \\ \hline
 \end{tabularx}
-\caption{Bảng kết quả 13 kịch bản kiểm thử toàn diện của system call \texttt{pgaccess}}
+\caption{Các kịch bản kiểm thử \texttt{pgaccess}}
 \label{tab:test-pgaccess}
 \end{table}
 
-\subsubsection{Kết quả thực thi thực tế trên xv6 Console}
-Dưới đây là trích xuất đầu ra trực tiếp từ giao diện dòng lệnh của hệ điều hành xv6 khi chạy chương trình \texttt{pgaccesstest}:
-
-\begin{lstlisting}[style=ketqua]
-$ pgaccesstest
-pgaccesstest: start
-== test 1: new pages ==
-  [PASS] new sbrk pages are not accessed yet
-== test 2: MIT pgaccess_test: malloc buffer, pages 1, 2, 30 ==
-  [PASS] write to pages 1, 2, 30 -> bits 1, 2, 30
-  [PASS] second call reports 0 (bits were cleared)
-== test 3: read and write ==
-  [PASS] read page 1, write page 3 -> bits 1 and 3
-== test 4: page boundary ==
-  [PASS] last byte of page 1 and first byte of page 2
-== test 5: 64 pages ==
-  [PASS] 64 pages: bits 0 and 63
-== test 6: bytes written to mask ==
-  [PASS] pgaccess(len 9) succeeds
-  [PASS] len 9 -> 2 bytes: bit 0 in byte 0, bit 8 in byte 1
-  [PASS] bytes after ceil(9 / 8) = 2 are untouched
-== test 7: base not page-aligned ==
-  [PASS] base not page-aligned is rounded down
-== test 8: unmapped pages ==
-  [PASS] unmapped pages above the heap read as 0
-== test 9: pages without PTE_U ==
-  [PASS] stack guard page (no PTE_U) reads as 0
-  [PASS] trapframe and trampoline (no PTE_U) read as 0
-== test 10: code and stack pages ==
-  [PASS] code page that is running is accessed again at once
-  [PASS] stack page after a write to a local variable
-== test 11: bad arguments ==
-  [PASS] len 0 -> -1
-  [PASS] len -1 -> -1
-  [PASS] len 65 (over the limit of 64) -> -1
-  [PASS] base = MAXVA -> -1
-  [PASS] range runs past MAXVA -> -1
-  [PASS] mask = 0 (read-only text page) -> -1
-  [PASS] mask above MAXVA -> -1
-  [PASS] mask in the trapframe -> -1
-  [PASS] a failed call does not clear the bits
-== test 12: fork ==
-  [PASS] child sees its own write
-  [PASS] parent does not see the child's write
-== test 13: write by the kernel (information only) ==
-  [INFO] page written by read() does not have PTE_A set
-pgaccesstest: 26 passed, 0 failed
-pgaccesstest: OK
-\end{lstlisting}
-
-\subsubsection{Đánh giá tính đúng đắn và độ tin cậy}
-Kết quả thực nghiệm trên cho thấy toàn bộ 26/26 điều kiện kiểm thử đều vượt qua thành công tuyệt đối (\textbf{26 passed, 0 failed}):
-\begin{itemize}
-    \item \textbf{Tính chính xác của mặt nạ bit:} Hệ thống theo dõi chính xác từng thao tác đọc, ghi, và nạp lệnh của tiến trình người dùng, phản ánh đúng vị trí các trang từ trang thấp nhất ($2^0$) đến trang cao nhất ($2^{63}$).
-    \item \textbf{Cơ chế xóa bit tự động:} Các bit trạng thái luôn được xóa sạch một cách hoàn hảo sau mỗi lần đọc thành công, đảm bảo các lời gọi kế tiếp chỉ phản ánh các sự kiện truy cập mới.
-    \item \textbf{Độ bền vững trước dữ liệu bất thường:} Hệ thống không bị treo hoặc sập nhân (Kernel Panic) khi tiếp nhận các con trỏ chưa căn chỉnh, các tham số vượt ngưỡng hoặc các địa chỉ vi phạm vùng nhớ, đồng thời duy trì tính nhất quán dữ liệu nhờ thuật toán hai lượt an toàn.
-\end{itemize}
-
+Kết quả chạy \texttt{pgaccesstest} trên xv6: \texttt{26 passed, 0 failed} (26 phép kiểm tra của 12 kịch bản đầu).
