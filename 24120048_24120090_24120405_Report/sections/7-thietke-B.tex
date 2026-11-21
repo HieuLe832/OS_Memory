@@ -1,16 +1,10 @@
 % sections/7-thietke-B.tex
 % Vai B - Bài 1: Lựa chọn thiết kế và giả định (chỉ chứa các dòng \item)
 
-\item \textbf{\texttt{freemem} tính bằng byte, kiểu \texttt{uint64}:} Đề yêu cầu số byte bộ nhớ trống, nên \texttt{kfreemem()} cộng \texttt{PGSIZE} cho mỗi trang trên danh sách thay vì trả về số trang. Kiểu \texttt{uint64} đủ chứa mọi giá trị có thể có, và giá trị luôn là bội của 4096 vì xv6 chỉ cấp phát theo nguyên trang.
+\item \textbf{\texttt{freemem} tính bằng byte, kiểu \texttt{uint64}:} Đúng như đề yêu cầu. Giá trị luôn là bội của 4096 vì xv6 chỉ cấp phát theo trang.
 
-\item \textbf{Đếm bằng cách duyệt danh sách trang trống thay vì giữ một biến đếm:} Duyệt danh sách tốn $O(n)$ nhưng không phải sửa \texttt{kalloc()} và \texttt{kfree()}, hai hàm được gọi rất thường xuyên, và kết quả luôn khớp với nội dung thật của danh sách. Vì \texttt{sysinfo} hiếm khi được gọi, nhóm ưu tiên sự đơn giản và đúng đắn hơn tốc độ.
+\item \textbf{Duyệt danh sách trang trống thay vì giữ biến đếm:} Biến đếm (giảm trong \texttt{kalloc()}, tăng trong \texttt{kfree()}) cho kết quả trong $O(1)$ nhưng phải sửa hai hàm được gọi rất thường xuyên. Duyệt danh sách đơn giản hơn và luôn khớp với danh sách thật.
 
-\item \textbf{Giữ \texttt{kmem.lock} trong suốt lúc duyệt:} Không giữ lock thì CPU khác có thể lấy đúng trang đang được duyệt và ghi rác lên con trỏ \texttt{next}, làm kernel đi theo con trỏ sai. Giữ lock thì kết quả là số trang trống tại một thời điểm xác định.
+\item \textbf{Mở rộng \texttt{struct sysinfo} thay vì thêm system call mới:} Chương trình user vẫn chỉ gọi \texttt{sysinfo()}, và trường mới được chép ra theo đúng cách của các trường Lab1.
 
-\item \textbf{Mở rộng \texttt{struct sysinfo} của Lab1 thay vì thêm system call mới:} Chương trình user nhận \texttt{freemem} qua đúng lời gọi \texttt{sysinfo(\&info)} đã có. Trường mới được chép ra bằng một lần \texttt{copyout()} 8 byte vào vị trí \texttt{offsetof(struct sysinfo, freemem)}, giống cách Lab1 chép các trường khác, vì cả struct (khoảng 38KB) không vừa kernel stack 4KB.
-
-\item \textbf{Giả định: các trường của \texttt{sysinfo} không được chụp tại cùng một thời điểm.} \texttt{freemem} được đọc sau khi đã thu thập bảng file và bảng process, và mỗi phần giữ lock riêng. Nếu có process khác cấp phát hoặc giải phóng bộ nhớ giữa hai bước, \texttt{freemem} có thể lệch vài trang so với lúc chụp các trường kia. Nhóm chấp nhận điều này vì \texttt{sysinfo} chỉ dùng để quan sát hệ thống.
-
-\item \textbf{Giả định của test \texttt{freemem}:} Test so sánh hai lần chụp nên giả định trong lúc chạy không có process nào khác cấp phát bộ nhớ (chỉ có \texttt{init} và \texttt{sh} đang chờ). Test cũng giả định heap của \texttt{sysinfotest} chưa vượt mốc 2MB, để \texttt{sbrk(n * PGSIZE)} dùng đúng $n$ trang mà không phải cấp thêm trang page table cấp 0.
-
-\item \textbf{Chia trước số system call để gộp code dễ:} \texttt{SYS\_pgaccess} được gán số 35 và \texttt{SYS\_pgprint} số 36 ngay từ đầu, nối tiếp \texttt{SYS\_kpgtbl} (34) có sẵn. Nhờ vậy khi gộp nhánh của ba người vào \texttt{pgtbl}, các conflict ở \texttt{syscall.h}, \texttt{syscall.c}, \texttt{user.h}, \texttt{usys.pl} và \texttt{Makefile} chỉ là hai bên cùng thêm dòng, giữ cả hai là xong.
+\item \textbf{Giả định: các trường của \texttt{sysinfo} không được chụp cùng một lúc.} \texttt{freemem} được đọc sau bảng file và bảng process, mỗi phần giữ lock riêng, nên có thể lệch vài trang nếu process khác cấp phát giữa chừng. Điều này chấp nhận được vì \texttt{sysinfo} chỉ dùng để quan sát.

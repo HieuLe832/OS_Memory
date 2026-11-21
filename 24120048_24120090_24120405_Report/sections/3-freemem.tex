@@ -1,23 +1,20 @@
 % sections/3-freemem.tex
 % Vai B - Bài 1: Bổ sung bộ nhớ trống vào system call sysinfo
 
-Bài 1 yêu cầu system call \texttt{sysinfo} của Lab1 trả thêm \textbf{số byte bộ nhớ vật lý còn trống}. \texttt{struct sysinfo} của nhóm là bản tự thiết kế ở Lab1 (gồm \texttt{nfile}, \texttt{files[]}, \texttt{nproc}, \texttt{procs[]}), nên nhóm chỉ thêm một trường \texttt{freemem} và một hàm đếm bộ nhớ trống trong \texttt{kernel/kalloc.c}. Phần code Lab1 được chuyển sang nhánh \texttt{pgtbl} trước, rồi bài 1 được làm tiếp trên đó.
+Bài 1 yêu cầu \texttt{sysinfo} của Lab1 trả thêm số byte bộ nhớ vật lý còn trống. Nhóm thêm một hàm đếm vào \texttt{kernel/kalloc.c} và một trường \texttt{freemem} vào \texttt{struct sysinfo}.
 
-\subsection{Bộ cấp phát trang của xv6}
-RAM của máy ảo QEMU chạy từ \texttt{KERNBASE} (\texttt{0x80000000}) tới \texttt{PHYSTOP}, tức 128MB. Lúc khởi động, \texttt{kinit()} gọi \texttt{freerange(end, PHYSTOP)} để đưa từng trang 4096 byte nằm sau code và data của kernel (ký hiệu \texttt{end}) vào danh sách trang trống \texttt{kmem.freelist}~\cite{xv6book}.
-
-Danh sách này không cần bộ nhớ riêng: mỗi trang trống chứa luôn một \texttt{struct run} ở đầu trang, trong đó chỉ có con trỏ \texttt{next} tới trang trống kế tiếp (Hình~\ref{fig:freelist}). \texttt{kalloc()} lấy trang đầu danh sách ra, \texttt{kfree()} đẩy trang được trả về vào đầu danh sách. Cả hai thao tác đều giữ spinlock \texttt{kmem.lock}.
+\textbf{Bộ cấp phát trang của xv6.} Lúc khởi động, \texttt{kinit()} đưa từng trang 4096 byte từ cuối kernel (\texttt{end}) tới \texttt{PHYSTOP} vào danh sách trang trống \texttt{kmem.freelist}~\cite{xv6book}. Con trỏ tới trang trống kế tiếp nằm ngay trong trang trống (\texttt{struct run}), nên danh sách không tốn thêm bộ nhớ (Hình~\ref{fig:freelist}). \texttt{kalloc()} lấy trang đầu danh sách, \texttt{kfree()} đẩy trang vào đầu danh sách, cả hai đều giữ \texttt{kmem.lock}.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-    trang/.style={draw, minimum width=2.3cm, minimum height=1.25cm, align=center, font=\footnotesize},
+    trang/.style={draw, minimum width=2.1cm, minimum height=0.9cm, align=center, font=\footnotesize},
     >=stealth]
   \node[draw, font=\footnotesize\ttfamily, minimum height=0.7cm] (fl) at (0,0) {kmem.freelist};
-  \node[trang] (p1) at (3.3,0) {\texttt{next}\\[-1pt]{\scriptsize (phần còn lại}\\[-3pt]{\scriptsize bỏ trống)}};
-  \node[trang] (p2) at (6.5,0) {\texttt{next}\\[-1pt]{\scriptsize (phần còn lại}\\[-3pt]{\scriptsize bỏ trống)}};
-  \node[font=\footnotesize] (dots) at (9.0,0) {$\cdots$};
-  \node[trang] (pn) at (11.5,0) {\texttt{next = 0}};
+  \node[trang] (p1) at (3.3,0) {\texttt{next}};
+  \node[trang] (p2) at (6.3,0) {\texttt{next}};
+  \node[font=\footnotesize] (dots) at (8.7,0) {$\cdots$};
+  \node[trang] (pn) at (11.1,0) {\texttt{next = 0}};
   \draw[->] (fl) -- (p1);
   \draw[->] (p1) -- (p2);
   \draw[->] (p2) -- (dots);
@@ -26,28 +23,10 @@ Danh sách này không cần bộ nhớ riêng: mỗi trang trống chứa luôn
   \node[font=\scriptsize, anchor=south] at ([yshift=1pt]p2.north) {trang trống};
   \node[font=\scriptsize, anchor=south] at ([yshift=1pt]pn.north) {trang trống cuối};
 \end{tikzpicture}
-\caption{Danh sách trang trống của xv6: con trỏ \texttt{next} nằm ngay trong trang trống}
+\caption{Danh sách trang trống: con trỏ \texttt{next} nằm ngay trong trang trống}
 \label{fig:freelist}
 \end{figure}
 
-\subsection{Đếm số byte trống: hàm \texttt{kfreemem()}}
-Nhóm thêm hàm \texttt{uint64 kfreemem(void)} vào cuối \texttt{kernel/kalloc.c} và khai báo nó trong \texttt{kernel/defs.h}. Hàm làm ba việc:
-\begin{enumerate}[1.]
-    \item Lấy \texttt{kmem.lock}.
-    \item Đi theo con trỏ \texttt{next} từ \texttt{kmem.freelist} tới khi gặp con trỏ rỗng. Mỗi phần tử là một trang trống, nên cộng thêm \texttt{PGSIZE} (4096) vào kết quả.
-    \item Nhả lock rồi trả về tổng số byte.
-\end{enumerate}
+\textbf{Hàm \texttt{kfreemem()}.} Hàm lấy \texttt{kmem.lock}, đi theo con trỏ \texttt{next} từ \texttt{kmem.freelist} tới hết danh sách, cộng \texttt{PGSIZE} cho mỗi trang, rồi nhả lock và trả về tổng số byte (\texttt{uint64}). Lock là bắt buộc: không có lock, CPU khác có thể \texttt{kalloc()} đúng trang đang duyệt và ghi rác lên cả trang (\texttt{memset(r, 5, PGSIZE)}), con trỏ \texttt{next} thành \texttt{0x0505...} và kernel đi theo con trỏ sai. Hàm chạy $O(n)$ với $n$ khoảng 32.500 trang, chấp nhận được vì \texttt{sysinfo} ít khi được gọi.
 
-Kết quả là số byte chứ không phải số trang, đúng như đề yêu cầu, và luôn chia hết cho \texttt{PGSIZE}. Kiểu \texttt{uint64} đủ chứa mọi giá trị có thể có (tối đa 128MB).
-
-\textbf{Vì sao phải giữ \texttt{kmem.lock} trong lúc đếm.} xv6 chạy trên nhiều CPU. Nếu không giữ lock, trong lúc hàm đang đứng ở một trang, CPU khác có thể \texttt{kalloc()} đúng trang đó và ghi giá trị rác \texttt{0x05} lên cả trang (\texttt{memset(r, 5, PGSIZE)} trong \texttt{kalloc()}). Con trỏ \texttt{next} khi đó thành \texttt{0x0505050505050505}, kernel đi theo con trỏ này sẽ bị page fault và panic, hoặc đếm sai số trang. Giữ lock thì không trang nào được lấy ra hay trả vào trong lúc duyệt, nên giá trị trả về là số trang trống tại đúng một thời điểm.
-
-\textbf{Chi phí.} Hàm duyệt toàn bộ danh sách, tức $O(n)$ với $n$ là số trang trống. Lúc vừa khởi động, $n$ khoảng 32.500 trang. Mỗi bước chỉ là một lần đọc bộ nhớ, và \texttt{sysinfo} hiếm khi được gọi, nên chi phí này chấp nhận được. Trong lúc duyệt, các CPU khác cần \texttt{kalloc()} hay \texttt{kfree()} phải chờ lock, nhưng thời gian chờ rất ngắn.
-
-\subsection{Trường mới trong \texttt{struct sysinfo} và cách chép ra user}
-Trong \texttt{kernel/sysinfo.h}, nhóm thêm trường \texttt{uint64 freemem} (số byte bộ nhớ vật lý còn trống) vào đầu \texttt{struct sysinfo}. Chương trình user nhận được trường này qua chính lời gọi \texttt{sysinfo(\&info)} có sẵn từ Lab1, không cần system call mới.
-
-\texttt{struct sysinfo} của nhóm lớn khoảng 38KB (100 phần tử \texttt{files[]} và 64 phần tử \texttt{procs[]}), lớn hơn nhiều so với kernel stack chỉ có một trang 4KB. Vì vậy từ Lab1, \texttt{sys\_sysinfo()} trong \texttt{kernel/sysproc.c} không dựng cả struct trong kernel mà chép từng phần ra địa chỉ user bằng \texttt{copyout()}, tại vị trí \texttt{addr + offsetof(struct sysinfo, <trường>)}. Bài 1 làm theo đúng cách này: gọi \texttt{kfreemem()} lấy giá trị, rồi \texttt{copyout()} 8 byte vào vị trí của trường \texttt{freemem}. Nếu \texttt{copyout()} thất bại (địa chỉ user không hợp lệ), \texttt{sys\_sysinfo()} trả về $-1$ như các trường khác.
-
-\subsection{Cách làm khác: giữ một biến đếm}
-Có thể lấy \texttt{freemem} trong $O(1)$ bằng cách thêm một biến đếm số trang trống vào \texttt{kmem}: giảm đi 1 trong \texttt{kalloc()}, tăng thêm 1 trong \texttt{kfree()}, cả hai dưới cùng \texttt{kmem.lock}. Lúc khởi động không cần sửa gì thêm, vì \texttt{freerange()} đưa trang vào danh sách bằng chính \texttt{kfree()}. Đổi lại, cách này thêm việc vào hai hàm được gọi rất thường xuyên, và biến đếm có thể lệch với danh sách nếu sau này có code thêm hoặc bớt trang mà không qua hai hàm đó. Nhóm chọn duyệt danh sách vì code đơn giản, không động vào đường đi của \texttt{kalloc()}/\texttt{kfree()}, và kết quả luôn đúng với nội dung thật của danh sách.
+\textbf{Trả kết quả cho user.} \texttt{struct sysinfo} của Lab1 lớn khoảng 38KB, không vừa kernel stack 4KB, nên \texttt{sys\_sysinfo()} không dựng cả struct trong kernel mà chép từng trường ra user bằng \texttt{copyout()} tại \texttt{addr + offsetof(struct sysinfo, <trường>)}. Bài 1 làm giống vậy: gọi \texttt{kfreemem()} rồi chép 8 byte vào vị trí của \texttt{freemem}; \texttt{copyout()} lỗi thì trả về $-1$. Chương trình user nhận \texttt{freemem} qua chính lời gọi \texttt{sysinfo()} có sẵn.
