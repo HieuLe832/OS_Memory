@@ -1,40 +1,4 @@
 % sections/6-files.tex
 % Vai B: Danh sách các file đã sửa đổi
 
-Bảng~\ref{tab:files} liệt kê các file trên nhánh \texttt{pgtbl} khác với commit gốc lúc clone repo (\texttt{db30f8d}). Danh sách lấy bằng lệnh \texttt{git diff --stat db30f8d}, gồm 18 file (4 file mới). Vì đồ án này làm tiếp trên system call \texttt{sysinfo} của Lab1, phần code Lab1 chuyển sang cũng nằm trong danh sách. Cột \textbf{Bài} ghi phần việc của từng thay đổi: \textbf{L1} là code Lab1, \textbf{1}, \textbf{2}, \textbf{3} là các bài của đồ án này.
-
-\begin{table}[H]
-\centering
-\small
-\renewcommand{\arraystretch}{1.2}
-\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash\ttfamily}m{3.6cm}|>{\centering\arraybackslash}m{1.3cm}|>{\raggedright\arraybackslash}X|}
-\hline
-\textbf{\textrm{File}} & \textbf{Bài} & \centering\textbf{Thay đổi} \arraybackslash \\ \hline
-
-\multicolumn{3}{|l|}{\textbf{Kernel}} \\ \hline
-kernel/kalloc.c & 1 & Thêm \texttt{kfreemem()}: đếm số byte trống trên \texttt{kmem.freelist}, có giữ \texttt{kmem.lock}. \\ \hline
-kernel/sysinfo.h \newline (file mới) & L1, 1 & \texttt{struct sysinfo}, \texttt{sysinfo\_file}, \texttt{sysinfo\_proc} của Lab1; bài 1 thêm trường \texttt{uint64 freemem}. \\ \hline
-kernel/sysproc.c & L1, 1, 2, 3 & \texttt{sys\_sysinfo()} (Lab1), bài 1 thêm bước chép \texttt{freemem} ra user; \texttt{sys\_pgprint()} (bài 2); hàm phụ \texttt{userpte()} và \texttt{sys\_pgaccess()} (bài 3). \\ \hline
-kernel/defs.h & L1, 1 & Khai báo \texttt{filecollect}, \texttt{fileidx}, \texttt{procs\_using\_file}, \texttt{proccollect} (Lab1) và \texttt{kfreemem} (bài 1). \\ \hline
-kernel/vm.c & 2 & Cài đặt \texttt{vmprint()} và hàm đệ quy \texttt{vmprintwalk()} in các PTE hợp lệ theo từng cấp. \\ \hline
-kernel/exec.c & 2 & Cuối \texttt{exec()}, nếu cờ \texttt{printpgtbl} của process được bật thì xóa cờ và gọi \texttt{vmprint()} với page table mới. \\ \hline
-kernel/proc.h & L1, 2 & Thêm trường \texttt{nsched} (Lab1) và \texttt{printpgtbl} (bài 2) vào \texttt{struct proc}. \\ \hline
-kernel/proc.c & L1, 2 & Đếm \texttt{nsched} trong \texttt{scheduler()}, thêm \texttt{procs\_using\_file()} và \texttt{proccollect()} (Lab1); \texttt{freeproc()} đặt lại \texttt{printpgtbl} về 0 (bài 2). \\ \hline
-kernel/file.c & L1 & Thêm \texttt{fileidx()} và \texttt{filecollect()} để chép thông tin bảng file ra user. \\ \hline
-kernel/riscv.h & 3 & Định nghĩa \texttt{PTE\_A} (bit 6 của PTE). \\ \hline
-kernel/syscall.h & 2, 3 & Thêm \texttt{SYS\_pgaccess} (35) và \texttt{SYS\_pgprint} (36). \texttt{SYS\_sysinfo} (23) đã có sẵn. \\ \hline
-kernel/syscall.c & L1, 2, 3 & Khai báo và đăng ký \texttt{sys\_sysinfo}, \texttt{sys\_pgaccess}, \texttt{sys\_pgprint} vào bảng \texttt{syscalls[]}. \\ \hline
-
-\multicolumn{3}{|l|}{\textbf{User}} \\ \hline
-user/sysinfotest.c \newline (file mới) & L1, 1 & Chương trình kiểm thử \texttt{sysinfo} của Lab1 (17 test); bài 1 thêm test 18 \texttt{test\_freemem}. \\ \hline
-user/pgprint.c \newline (file mới) & 2 & Chương trình \texttt{pgprint program [args...]}: bật cờ in bằng \texttt{pgprint(1)} rồi \texttt{exec} chương trình cần in page table. \\ \hline
-user/pgaccesstest.c \newline (file mới) & 3 & Chương trình kiểm thử \texttt{pgaccess} (13 kịch bản). \\ \hline
-user/user.h & L1, 2, 3 & Khai báo \texttt{sysinfo()}, \texttt{pgaccess()}, \texttt{pgprint()}. \\ \hline
-user/usys.pl & L1, 2, 3 & Thêm \texttt{entry} cho \texttt{sysinfo}, \texttt{pgaccess}, \texttt{pgprint} để sinh stub gọi system call. \\ \hline
-
-\multicolumn{3}{|l|}{\textbf{Build}} \\ \hline
-Makefile & L1, 2, 3 & Thêm \texttt{\_sysinfotest}, \texttt{\_pgprint}, \texttt{\_pgaccesstest} vào \texttt{UPROGS}. \\ \hline
-\end{tabularx}
-\caption{Các file đã sửa đổi so với commit gốc \texttt{db30f8d}}
-\label{tab:files}
-\end{table}
+So với commit gốc \texttt{db30f8d}, nhánh \texttt{pgtbl} sửa 18 file (4 file mới; chi tiết xem file \texttt{.patch} nộp kèm), trong đó có cả code \texttt{sysinfo} của Lab1 chuyển sang. Phần của đồ án này nằm chủ yếu ở \texttt{kernel/kalloc.c} (bài 1), \texttt{kernel/vm.c}, \texttt{kernel/exec.c}, \texttt{user/pgprint.c} (bài 2), \texttt{kernel/riscv.h}, \texttt{kernel/sysproc.c}, \texttt{user/pgaccesstest.c} (bài 3).
